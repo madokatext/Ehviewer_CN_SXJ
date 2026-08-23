@@ -34,6 +34,7 @@ public class AdvanceSearchTable extends LinearLayout {
     private static final String STATE_KEY_SUPER = "super";
     private static final String STATE_KEY_ADVANCE_SEARCH = "advance_search";
     private static final String STATE_KEY_MIN_RATING = "min_rating";
+    private static final String STATE_KEY_MIN_RATING_COUNT = "min_rating_count";
     private static final String STATE_KEY_PAGE_FROM = "page_from";
     private static final String STATE_KEY_PAGE_TO = "page_to";
 
@@ -59,6 +60,8 @@ public class AdvanceSearchTable extends LinearLayout {
     private CheckBox mSh;
     private CheckBox mSr;
     private Spinner mMinRating;
+    private CheckBox mSrc;
+    private EditText mMinRatingCount;
     private CheckBox mSp;
     private EditText mSpf;
     private EditText mSpt;
@@ -114,6 +117,9 @@ public class AdvanceSearchTable extends LinearLayout {
         mSr = (CheckBox) findViewById(R.id.minimum_rating);
         mMinRating = (Spinner)findViewById(R.id.search_min_rating);
 
+        mSrc = (CheckBox) findViewById(R.id.minimum_rating_count);
+        mMinRatingCount = (EditText) findViewById(R.id.search_min_rating_count);
+
 //        ViewGroup row5 = (ViewGroup) getChildAt(5);
 //        mSp = (CheckBox) row5.getChildAt(0);
 //        mSpf = (EditText) row5.getChildAt(1);
@@ -165,6 +171,14 @@ public class AdvanceSearchTable extends LinearLayout {
         }
     }
 
+    public int getMinRatingCount() {
+        if (mSrc.isChecked()) {
+            int value = NumberUtils.parseIntSafely(mMinRatingCount.getText().toString(), -1);
+            return value > 0 ? value : -1;
+        }
+        return -1;
+    }
+
     public int getPageFrom() {
         if (mSp.isChecked()) {
             return NumberUtils.parseIntSafely(mSpf.getText().toString(), -1);
@@ -202,6 +216,16 @@ public class AdvanceSearchTable extends LinearLayout {
         }
     }
 
+    public void setMinRatingCount(int minRatingCount) {
+        if (minRatingCount > 0) {
+            mSrc.setChecked(true);
+            mMinRatingCount.setText(Integer.toString(minRatingCount));
+        } else {
+            mSrc.setChecked(false);
+            mMinRatingCount.setText(null);
+        }
+    }
+
     public void setPageFrom(int pageFrom) {
         if (pageFrom > 0) {
 //            mSpf.setText(Integer.toString(pageFrom));
@@ -232,6 +256,7 @@ public class AdvanceSearchTable extends LinearLayout {
         state.putParcelable(STATE_KEY_SUPER, super.onSaveInstanceState());
         state.putInt(STATE_KEY_ADVANCE_SEARCH, getAdvanceSearch());
         state.putInt(STATE_KEY_MIN_RATING, getMinRating());
+        state.putInt(STATE_KEY_MIN_RATING_COUNT, getMinRatingCount());
         state.putInt(STATE_KEY_PAGE_FROM, getPageFrom());
         state.putInt(STATE_KEY_PAGE_TO, getPageTo());
         return state;
@@ -244,6 +269,7 @@ public class AdvanceSearchTable extends LinearLayout {
             super.onRestoreInstanceState(savedState.getParcelable(STATE_KEY_SUPER));
             setAdvanceSearch(savedState.getInt(STATE_KEY_ADVANCE_SEARCH));
             setMinRating(savedState.getInt(STATE_KEY_MIN_RATING));
+            setMinRatingCount(savedState.getInt(STATE_KEY_MIN_RATING_COUNT, -1));
             setPageFrom(savedState.getInt(STATE_KEY_PAGE_FROM));
             setPageTo(savedState.getInt(STATE_KEY_PAGE_TO));
         }

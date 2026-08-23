@@ -68,6 +68,12 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
     public static final int DEFAULT_ADVANCE = AdvanceSearchTable.SNAME | AdvanceSearchTable.STAGS;
     public static final int DEFAULT_MIN_RATING = 2;
 
+    // Keep quick-search database compatibility by storing the local-only threshold in the
+    // unused high bits of the existing advanceSearch field.
+    private static final int ADVANCE_SEARCH_FLAGS_MASK = 0x7ff;
+    private static final int MIN_RATING_COUNT_SHIFT = 11;
+    private static final int MIN_RATING_COUNT_MASK = 0xfffff;
+
     @Mode
     private int mMode = MODE_NORMAL;
 
@@ -79,6 +85,7 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
 
     private int mAdvanceSearch = -1;
     private int mMinRating = -1;
+    private int mMinRatingCount = -1;
     private int mPageFrom = -1;
     private int mPageTo = -1;
 
@@ -97,6 +104,7 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
         mKeyword = null;
         mAdvanceSearch = -1;
         mMinRating = -1;
+        mMinRatingCount = -1;
         mPageFrom = -1;
         mPageTo = -1;
         mImagePath = null;
@@ -167,6 +175,16 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
         mMinRating = minRating;
     }
 
+    public int getMinRatingCount() {
+        return mMinRatingCount;
+    }
+
+    public void setMinRatingCount(int minRatingCount) {
+        mMinRatingCount = minRatingCount > 0
+                ? Math.min(minRatingCount, MIN_RATING_COUNT_MASK)
+                : -1;
+    }
+
     public int getPageFrom() {
         return mPageFrom;
     }
@@ -228,6 +246,7 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
         mFollow = lub.mFollow;
         mAdvanceSearch = lub.mAdvanceSearch;
         mMinRating = lub.mMinRating;
+        mMinRatingCount = lub.mMinRatingCount;
         mPageFrom = lub.mPageFrom;
         mPageTo = lub.mPageTo;
         mImagePath = lub.mImagePath;
@@ -240,7 +259,7 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
         mMode = q.mode;
         mCategory = q.category;
         mKeyword = q.keyword;
-        mAdvanceSearch = q.advanceSearch;
+        unpackAdvanceSearch(q.advanceSearch);
         mMinRating = q.minRating;
         mPageFrom = q.pageFrom;
         mPageTo = q.pageTo;
@@ -256,6 +275,7 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
         mKeyword = q;
         mAdvanceSearch = -1;
         mMinRating = -1;
+        mMinRatingCount = -1;
         mPageFrom = -1;
         mPageTo = -1;
         mImagePath = null;
@@ -270,6 +290,7 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
         mKeyword = q;
         mAdvanceSearch = -1;
         mMinRating = -1;
+        mMinRatingCount = -1;
         mPageFrom = -1;
         mPageTo = -1;
         mImagePath = null;
@@ -283,7 +304,7 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
         q.mode = mMode;
         q.category = mCategory;
         q.keyword = mKeyword;
-        q.advanceSearch = mAdvanceSearch;
+        q.advanceSearch = packAdvanceSearch();
         q.minRating = mMinRating;
         q.pageFrom = mPageFrom;
         q.pageTo = mPageTo;
@@ -304,7 +325,7 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
         if (!StringUtils.equals(q.keyword, mKeyword)) {
             return false;
         }
-        if (q.advanceSearch != mAdvanceSearch) {
+        if (q.advanceSearch != packAdvanceSearch()) {
             return false;
         }
         if (q.minRating != mMinRating) {
@@ -318,6 +339,27 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
         }
 
         return true;
+    }
+
+    private int packAdvanceSearch() {
+        if (mAdvanceSearch < 0) {
+            return -1;
+        }
+        int minRatingCount = Math.max(0, Math.min(mMinRatingCount, MIN_RATING_COUNT_MASK));
+        return (mAdvanceSearch & ADVANCE_SEARCH_FLAGS_MASK)
+                | (minRatingCount << MIN_RATING_COUNT_SHIFT);
+    }
+
+    private void unpackAdvanceSearch(int packedAdvanceSearch) {
+        if (packedAdvanceSearch < 0) {
+            mAdvanceSearch = -1;
+            mMinRatingCount = -1;
+            return;
+        }
+        mAdvanceSearch = packedAdvanceSearch & ADVANCE_SEARCH_FLAGS_MASK;
+        int minRatingCount = (packedAdvanceSearch >>> MIN_RATING_COUNT_SHIFT)
+                & MIN_RATING_COUNT_MASK;
+        mMinRatingCount = minRatingCount > 0 ? minRatingCount : -1;
     }
 
     public boolean equalKeyWord(String keyword){
@@ -685,6 +727,7 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
         dest.writeString(this.mKeyword);
         dest.writeInt(this.mAdvanceSearch);
         dest.writeInt(this.mMinRating);
+        dest.writeInt(this.mMinRatingCount);
         dest.writeInt(this.mPageFrom);
         dest.writeInt(this.mPageTo);
         dest.writeString(this.mImagePath);
@@ -704,6 +747,7 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
         this.mKeyword = in.readString();
         this.mAdvanceSearch = in.readInt();
         this.mMinRating = in.readInt();
+        this.mMinRatingCount = in.readInt();
         this.mPageFrom = in.readInt();
         this.mPageTo = in.readInt();
         this.mImagePath = in.readString();

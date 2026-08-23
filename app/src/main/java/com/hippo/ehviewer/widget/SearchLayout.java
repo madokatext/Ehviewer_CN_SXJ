@@ -284,6 +284,7 @@ public class SearchLayout extends EasyRecyclerView implements CompoundButton.OnC
                 if (mEnableAdvance) {
                     urlBuilder.setAdvanceSearch(mTableAdvanceSearch.getAdvanceSearch());
                     urlBuilder.setMinRating(mTableAdvanceSearch.getMinRating());
+                    urlBuilder.setMinRatingCount(mTableAdvanceSearch.getMinRatingCount());
                     urlBuilder.setPageFrom(mTableAdvanceSearch.getPageFrom());
                     urlBuilder.setPageTo(mTableAdvanceSearch.getPageTo());
                 }

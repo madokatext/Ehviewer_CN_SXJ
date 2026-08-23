@@ -142,6 +142,15 @@ public class GalleryDetailParser {
         return galleryDetail;
     }
 
+    public static int parseRatingCount(String body) {
+        Element ratingCount = Jsoup.parse(body).getElementById("rating_count");
+        if (ratingCount == null) {
+            return 0;
+        }
+        return NumberUtils.parseIntSafely(
+                StringUtils.trim(ratingCount.text()).replace(",", ""), 0);
+    }
+
     @SuppressWarnings("ConstantConditions")
     private static void parseDetail(GalleryDetail gd, Document d, String body) throws ParseException {
         Matcher matcher = PATTERN_DETAIL.matcher(body);

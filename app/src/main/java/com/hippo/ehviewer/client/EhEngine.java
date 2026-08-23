@@ -23,6 +23,7 @@ import android.util.Log;
 import android.util.Pair;
 
 import androidx.annotation.Nullable;
+import androidx.collection.LruCache;
 
 import com.hippo.ehviewer.AppConfig;
 import com.hippo.ehviewer.EhApplication;
@@ -102,6 +103,10 @@ public class EhEngine {
 
     private static final String KOKOMADE_URL = "https://exhentai.org/img/kokomade.jpg";
 
+    private static final long RATING_COUNT_CACHE_TTL = 3 * 60 * 1000L;
+    private static final LruCache<Long, RatingCountCacheEntry> RATING_COUNT_CACHE =
+            new LruCache<>(200);
+
     public static final MediaType MEDIA_TYPE_JSON = MediaType.parse("application/json; charset=utf-8");
     public static final MediaType MEDIA_TYPE_URLENCODED = MediaType.parse("application/x-www-form-urlencoded");
     private static final MediaType MEDIA_TYPE_JPEG = MediaType.parse("image/jpeg");
@@ -109,6 +114,16 @@ public class EhEngine {
     private static final Pattern PATTERN_NEED_HATH_CLIENT = Pattern.compile("(You must have a H@H client assigned to your account to use this feature\\.)");
 
     public static EhFilter sEhFilter;
+
+    private static class RatingCountCacheEntry {
+        final int ratingCount;
+        final long timestamp;
+
+        RatingCountCacheEntry(int ratingCount) {
+            this.ratingCount = ratingCount;
+            this.timestamp = System.currentTimeMillis();
+        }
+    }
 
     public static void initialize() {
         sEhFilter = EhFilter.getInstance();
@@ -260,7 +275,8 @@ public class EhEngine {
     }
 
     public static GalleryListParser.Result getGalleryList(@Nullable EhClient.Task task, OkHttpClient okHttpClient,
-                                                          String url,int mode) throws Throwable {
+                                                          String url, int mode,
+                                                          int minRatingCount) throws Throwable {
         String referer = EhUrl.getReferer();
         Log.d(TAG, url);
         Request request = new EhRequestBuilder(url, referer).build();
@@ -289,12 +305,78 @@ public class EhEngine {
         }
 
         fillGalleryList(task, okHttpClient, result.galleryInfoList, url, true);
+        filterGalleryListByRatingCount(task, okHttpClient, result.galleryInfoList,
+                url, minRatingCount);
 
         if (code == 200 && url.equals("https://exhentai.org/") && body.isEmpty()) {
             result.customErrorString = GetText.getString(R.string.error_igneous_wrong);
         }
 
         return result;
+    }
+
+    private static void filterGalleryListByRatingCount(@Nullable EhClient.Task task,
+                                                       OkHttpClient okHttpClient,
+                                                       List<GalleryInfo> galleryInfoList,
+                                                       String referer,
+                                                       int minRatingCount) throws Throwable {
+        if (minRatingCount <= 0) {
+            return;
+        }
+        for (int i = 0; i < galleryInfoList.size(); ) {
+            GalleryInfo galleryInfo = galleryInfoList.get(i);
+            int ratingCount = getGalleryRatingCount(task, okHttpClient, galleryInfo, referer);
+            if (ratingCount < minRatingCount) {
+                galleryInfoList.remove(i);
+            } else {
+                i++;
+            }
+        }
+    }
+
+    private static int getGalleryRatingCount(@Nullable EhClient.Task task,
+                                             OkHttpClient okHttpClient,
+                                             GalleryInfo galleryInfo,
+                                             String referer) throws Throwable {
+        long now = System.currentTimeMillis();
+        synchronized (RATING_COUNT_CACHE) {
+            RatingCountCacheEntry cached = RATING_COUNT_CACHE.get(galleryInfo.gid);
+            if (cached != null && now - cached.timestamp <= RATING_COUNT_CACHE_TTL) {
+                return cached.ratingCount;
+            }
+        }
+
+        String url = EhUrl.getGalleryDetailUrl(galleryInfo.gid, galleryInfo.token);
+        Log.d(TAG, url);
+        Request request = new EhRequestBuilder(url, referer).build();
+        Call call = okHttpClient.newCall(request);
+        if (task != null) {
+            task.setCall(call);
+        }
+
+        String body = null;
+        Headers headers = null;
+        int code = -1;
+        try {
+            Response response = call.execute();
+            code = response.code();
+            headers = response.headers();
+            assert response.body() != null;
+            body = response.body().string();
+            int ratingCount = GalleryDetailParser.parseRatingCount(body);
+            cacheGalleryRatingCount(galleryInfo.gid, ratingCount);
+            return ratingCount;
+        } catch (Throwable e) {
+            ExceptionUtils.throwIfFatal(e);
+            throwException(call, code, headers, body, e);
+            throw e;
+        }
+    }
+
+    private static void cacheGalleryRatingCount(long gid, int ratingCount) {
+        synchronized (RATING_COUNT_CACHE) {
+            RATING_COUNT_CACHE.put(gid, new RatingCountCacheEntry(ratingCount));
+        }
     }
 
     // At least, GalleryInfo contain valid gid and token
@@ -382,7 +464,9 @@ public class EhEngine {
             if (html != null) {
                 EhApplication.getInstance().showEventPane(html);
             }
-            return GalleryDetailParser.parse(body);
+            GalleryDetail galleryDetail = GalleryDetailParser.parse(body);
+            cacheGalleryRatingCount(galleryDetail.gid, galleryDetail.ratingCount);
+            return galleryDetail;
         } catch (Throwable e) {
             ExceptionUtils.throwIfFatal(e);
             throwException(call, code, headers, body, e);
@@ -455,7 +539,9 @@ public class EhEngine {
             headers = response.headers();
             assert response.body() != null;
             body = response.body().string();
-            return RateGalleryParser.parse(body);
+            RateGalleryParser.Result result = RateGalleryParser.parse(body);
+            cacheGalleryRatingCount(gid, result.ratingCount);
+            return result;
         } catch (Throwable e) {
             ExceptionUtils.throwIfFatal(e);
             throwException(call, code, headers, body, e);

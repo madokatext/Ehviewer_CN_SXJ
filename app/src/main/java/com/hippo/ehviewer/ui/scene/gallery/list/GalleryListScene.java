@@ -532,6 +532,7 @@ public final class GalleryListScene extends BaseScene
                 TextUtils.isEmpty(keyword) &&
                 urlBuilder.getAdvanceSearch() == -1 &&
                 urlBuilder.getMinRating() == -1 &&
+                urlBuilder.getMinRatingCount() == -1 &&
                 urlBuilder.getPageFrom() == -1 &&
                 urlBuilder.getPageTo() == -1) {
             return resources.getString(appName ? R.string.app_name : R.string.homepage);
@@ -540,6 +541,7 @@ public final class GalleryListScene extends BaseScene
                 TextUtils.isEmpty(keyword) &&
                 urlBuilder.getAdvanceSearch() == -1 &&
                 urlBuilder.getMinRating() == -1 &&
+                urlBuilder.getMinRatingCount() == -1 &&
                 urlBuilder.getPageFrom() == -1 &&
                 urlBuilder.getPageTo() == -1) {
             return resources.getString(R.string.subscription);
@@ -2105,7 +2107,7 @@ public final class GalleryListScene extends BaseScene
                 request.setMethod(EhClient.METHOD_GET_GALLERY_LIST);
                 request.setCallback(new GetGalleryListListener(getContext(),
                         activity.getStageId(), getTag(), taskId));
-                request.setArgs(url, mUrlBuilder.getMode());
+                request.setArgs(url, mUrlBuilder.getMode(), mUrlBuilder.getMinRatingCount());
                 mClient.execute(request);
             }
         }
@@ -2134,7 +2136,7 @@ public final class GalleryListScene extends BaseScene
             request.setMethod(EhClient.METHOD_GET_GALLERY_LIST);
             request.setCallback(new GetGalleryListListener(getContext(),
                     activity.getStageId(), getTag(), taskId));
-            request.setArgs(url, mUrlBuilder.getMode());
+            request.setArgs(url, mUrlBuilder.getMode(), mUrlBuilder.getMinRatingCount());
             mClient.execute(request);
         }
 

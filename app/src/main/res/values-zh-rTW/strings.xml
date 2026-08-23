@@ -193,6 +193,7 @@
     <string name="search_sdt2">搜尋標籤:被噓爆的</string>
     <string name="search_sh">顯示已被移除的的圖庫</string>
     <string name="search_sr">最低評分：</string>
+    <string name="search_src">最低評分人數：</string>
     <string name="search_sp">頁數：</string>
     <string name="search_sp_to">到</string>
     <!-- A placeholder for other languages -->
