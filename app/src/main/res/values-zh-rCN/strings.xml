@@ -193,6 +193,8 @@
     <string name="search_sh">只显示被删除的画廊</string>
     <string name="search_sr">最低评分：</string>
     <string name="search_src">最低评分人数：</string>
+    <string name="search_latest_upload_date">最晚上传日期：</string>
+    <string name="search_select_date">选择日期</string>
     <string name="search_sp">页数：</string>
     <string name="search_sp_to">到</string>
     <string name="search_sf">禁用排除项：</string>

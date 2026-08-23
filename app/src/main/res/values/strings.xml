@@ -278,6 +278,8 @@
     <string name="search_sh">Search Expunged Galleries</string>
     <string name="search_sr">Minimum Rating:</string>
     <string name="search_src">Minimum Rating Count:</string>
+    <string name="search_latest_upload_date">Latest Upload Date:</string>
+    <string name="search_select_date">Select Date</string>
     <string name="search_sp">Pages:</string>
     <string name="search_sp_to">to</string>
     <!-- A placeholder for other languages -->

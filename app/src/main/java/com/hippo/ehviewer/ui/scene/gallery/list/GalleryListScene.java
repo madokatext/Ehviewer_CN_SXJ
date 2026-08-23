@@ -533,6 +533,7 @@ public final class GalleryListScene extends BaseScene
                 urlBuilder.getAdvanceSearch() == -1 &&
                 urlBuilder.getMinRating() == -1 &&
                 urlBuilder.getMinRatingCount() == -1 &&
+                urlBuilder.getLatestUploadDate() == null &&
                 urlBuilder.getPageFrom() == -1 &&
                 urlBuilder.getPageTo() == -1) {
             return resources.getString(appName ? R.string.app_name : R.string.homepage);
@@ -542,6 +543,7 @@ public final class GalleryListScene extends BaseScene
                 urlBuilder.getAdvanceSearch() == -1 &&
                 urlBuilder.getMinRating() == -1 &&
                 urlBuilder.getMinRatingCount() == -1 &&
+                urlBuilder.getLatestUploadDate() == null &&
                 urlBuilder.getPageFrom() == -1 &&
                 urlBuilder.getPageTo() == -1) {
             return resources.getString(R.string.subscription);

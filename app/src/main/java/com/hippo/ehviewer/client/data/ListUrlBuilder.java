@@ -74,6 +74,13 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
     private static final int MIN_RATING_COUNT_SHIFT = 11;
     private static final int MIN_RATING_COUNT_MASK = 0xfffff;
 
+    // Quick search has no date column. Pack the date into the sign and high bits of pageFrom
+    // while keeping 17 bits for the original page lower bound.
+    private static final int QUICK_SEARCH_PAGE_FROM_MASK = 0x1ffff;
+    private static final int QUICK_SEARCH_DATE_SHIFT = 17;
+    private static final int QUICK_SEARCH_DATE_MASK = 0x3fff;
+    private static final int QUICK_SEARCH_DATE_YEAR_BASE = 2007;
+
     @Mode
     private int mMode = MODE_NORMAL;
 
@@ -86,6 +93,7 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
     private int mAdvanceSearch = -1;
     private int mMinRating = -1;
     private int mMinRatingCount = -1;
+    private String mLatestUploadDate = null;
     private int mPageFrom = -1;
     private int mPageTo = -1;
 
@@ -105,6 +113,7 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
         mAdvanceSearch = -1;
         mMinRating = -1;
         mMinRatingCount = -1;
+        mLatestUploadDate = null;
         mPageFrom = -1;
         mPageTo = -1;
         mImagePath = null;
@@ -185,6 +194,15 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
                 : -1;
     }
 
+    @Nullable
+    public String getLatestUploadDate() {
+        return mLatestUploadDate;
+    }
+
+    public void setLatestUploadDate(String latestUploadDate) {
+        mLatestUploadDate = normalizeLatestUploadDate(latestUploadDate);
+    }
+
     public int getPageFrom() {
         return mPageFrom;
     }
@@ -247,6 +265,7 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
         mAdvanceSearch = lub.mAdvanceSearch;
         mMinRating = lub.mMinRating;
         mMinRatingCount = lub.mMinRatingCount;
+        mLatestUploadDate = lub.mLatestUploadDate;
         mPageFrom = lub.mPageFrom;
         mPageTo = lub.mPageTo;
         mImagePath = lub.mImagePath;
@@ -261,7 +280,7 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
         mKeyword = q.keyword;
         unpackAdvanceSearch(q.advanceSearch);
         mMinRating = q.minRating;
-        mPageFrom = q.pageFrom;
+        unpackQuickSearchPageFrom(q.pageFrom);
         mPageTo = q.pageTo;
         mImagePath = null;
         mUseSimilarityScan = false;
@@ -276,6 +295,7 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
         mAdvanceSearch = -1;
         mMinRating = -1;
         mMinRatingCount = -1;
+        mLatestUploadDate = null;
         mPageFrom = -1;
         mPageTo = -1;
         mImagePath = null;
@@ -291,6 +311,7 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
         mAdvanceSearch = -1;
         mMinRating = -1;
         mMinRatingCount = -1;
+        mLatestUploadDate = null;
         mPageFrom = -1;
         mPageTo = -1;
         mImagePath = null;
@@ -306,7 +327,7 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
         q.keyword = mKeyword;
         q.advanceSearch = packAdvanceSearch();
         q.minRating = mMinRating;
-        q.pageFrom = mPageFrom;
+        q.pageFrom = packQuickSearchPageFrom();
         q.pageTo = mPageTo;
         return q;
     }
@@ -331,7 +352,7 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
         if (q.minRating != mMinRating) {
             return false;
         }
-        if (q.pageFrom != mPageFrom) {
+        if (q.pageFrom != packQuickSearchPageFrom()) {
             return false;
         }
         if (q.pageTo != mPageTo) {
@@ -362,6 +383,87 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
         mMinRatingCount = minRatingCount > 0 ? minRatingCount : -1;
     }
 
+    private int packQuickSearchPageFrom() {
+        if (mLatestUploadDate == null) {
+            return mPageFrom;
+        }
+
+        int[] dateParts = parseLatestUploadDate(mLatestUploadDate);
+        if (dateParts == null) {
+            return mPageFrom;
+        }
+        int dateCode = (dateParts[0] - QUICK_SEARCH_DATE_YEAR_BASE) * 372
+                + (dateParts[1] - 1) * 31 + dateParts[2] - 1;
+        if (dateCode < 0 || dateCode > QUICK_SEARCH_DATE_MASK) {
+            return mPageFrom;
+        }
+
+        int pageFrom = mPageFrom > 0
+                ? Math.min(mPageFrom, QUICK_SEARCH_PAGE_FROM_MASK)
+                : 0;
+        return Integer.MIN_VALUE | (dateCode << QUICK_SEARCH_DATE_SHIFT) | pageFrom;
+    }
+
+    private void unpackQuickSearchPageFrom(int packedPageFrom) {
+        mLatestUploadDate = null;
+        if (packedPageFrom >= 0 || packedPageFrom == -1) {
+            mPageFrom = packedPageFrom;
+            return;
+        }
+
+        int dateCode = (packedPageFrom >>> QUICK_SEARCH_DATE_SHIFT) & QUICK_SEARCH_DATE_MASK;
+        int year = QUICK_SEARCH_DATE_YEAR_BASE + dateCode / 372;
+        int remainder = dateCode % 372;
+        int month = remainder / 31 + 1;
+        int day = remainder % 31 + 1;
+        String date = normalizeLatestUploadDate(year + "-" + month + "-" + day);
+        if (date == null) {
+            mPageFrom = -1;
+            return;
+        }
+
+        mLatestUploadDate = date;
+        int pageFrom = packedPageFrom & QUICK_SEARCH_PAGE_FROM_MASK;
+        mPageFrom = pageFrom > 0 ? pageFrom : -1;
+    }
+
+    @Nullable
+    private static String normalizeLatestUploadDate(String latestUploadDate) {
+        int[] parts = parseLatestUploadDate(latestUploadDate);
+        if (parts == null) {
+            return null;
+        }
+        return String.format(java.util.Locale.US, "%04d-%02d-%02d",
+                parts[0], parts[1], parts[2]);
+    }
+
+    @Nullable
+    private static int[] parseLatestUploadDate(String latestUploadDate) {
+        if (latestUploadDate == null) {
+            return null;
+        }
+        Matcher matcher = PATTERN_SEEK_DATE.matcher("seek=" + latestUploadDate);
+        if (!matcher.matches()) {
+            return null;
+        }
+
+        int year = NumberUtils.parseIntSafely(matcher.group(1), -1);
+        int month = NumberUtils.parseIntSafely(matcher.group(2), -1);
+        int day = NumberUtils.parseIntSafely(matcher.group(3), -1);
+        java.util.Calendar selected = java.util.Calendar.getInstance();
+        selected.setLenient(false);
+        selected.clear();
+        selected.set(year, month - 1, day);
+        try {
+            selected.getTimeInMillis();
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        return year >= QUICK_SEARCH_DATE_YEAR_BASE
+                ? new int[] {year, month, day}
+                : null;
+    }
+
     public boolean equalKeyWord(String keyword){
         if(mKeyword == null){
             return false;
@@ -390,6 +492,7 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
         boolean enablePage = false;
         int pageFrom = -1;
         int pageTo = -1;
+        String latestUploadDate = null;
         for (String str : querys) {
             int index = str.indexOf('=');
             if (index < 0) {
@@ -538,11 +641,15 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
                 case "f_spt":
                     pageTo = NumberUtils.parseIntSafely(value, -1);
                     break;
+                case "seek":
+                    latestUploadDate = normalizeLatestUploadDate(value);
+                    break;
             }
         }
 
         mCategory = category;
         mKeyword = keyword;
+        mLatestUploadDate = latestUploadDate;
         if (enableAdvanceSearch) {
             mAdvanceSearch = advanceSearch;
             if (enableMinRating) {
@@ -622,6 +729,9 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
                 // Page index
                 if (mPageIndex != 0) {
                     ub.addQuery("page", mPageIndex);
+                }
+                if (mLatestUploadDate != null) {
+                    ub.addQuery("seek", mLatestUploadDate);
                 }
                 // Advance search
                 if (mAdvanceSearch != -1) {
@@ -728,6 +838,7 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
         dest.writeInt(this.mAdvanceSearch);
         dest.writeInt(this.mMinRating);
         dest.writeInt(this.mMinRatingCount);
+        dest.writeString(this.mLatestUploadDate);
         dest.writeInt(this.mPageFrom);
         dest.writeInt(this.mPageTo);
         dest.writeString(this.mImagePath);
@@ -748,6 +859,7 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
         this.mAdvanceSearch = in.readInt();
         this.mMinRating = in.readInt();
         this.mMinRatingCount = in.readInt();
+        this.mLatestUploadDate = in.readString();
         this.mPageFrom = in.readInt();
         this.mPageTo = in.readInt();
         this.mImagePath = in.readString();

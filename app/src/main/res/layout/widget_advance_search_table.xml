@@ -177,6 +177,32 @@
         android:layout_marginBottom="@dimen/advance_search_table_item_margin">
 
         <CheckBox
+            android:id="@+id/latest_upload_date"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginRight="@dimen/advance_search_table_item_margin"
+            android:layout_gravity="center_vertical"
+            android:text="@string/search_latest_upload_date"/>
+
+        <Button
+            android:id="@+id/search_latest_upload_date"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginLeft="@dimen/advance_search_table_item_margin"
+            android:layout_gravity="center_vertical"
+            android:maxLines="1"
+            android:text="@string/search_select_date"/>
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/advance_search_table_item_margin"
+        android:layout_marginBottom="@dimen/advance_search_table_item_margin">
+
+        <CheckBox
             android:id="@+id/pages_setting"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

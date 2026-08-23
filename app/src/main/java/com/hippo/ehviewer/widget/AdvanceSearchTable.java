@@ -16,12 +16,14 @@
 
 package com.hippo.ehviewer.widget;
 
+import android.app.DatePickerDialog;
 import android.content.Context;
 import android.os.Bundle;
 import android.os.Parcelable;
 import android.util.AttributeSet;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -29,12 +31,16 @@ import android.widget.Spinner;
 import com.hippo.ehviewer.R;
 import com.hippo.lib.yorozuya.NumberUtils;
 
+import java.util.Calendar;
+import java.util.Locale;
+
 public class AdvanceSearchTable extends LinearLayout {
 
     private static final String STATE_KEY_SUPER = "super";
     private static final String STATE_KEY_ADVANCE_SEARCH = "advance_search";
     private static final String STATE_KEY_MIN_RATING = "min_rating";
     private static final String STATE_KEY_MIN_RATING_COUNT = "min_rating_count";
+    private static final String STATE_KEY_LATEST_UPLOAD_DATE = "latest_upload_date";
     private static final String STATE_KEY_PAGE_FROM = "page_from";
     private static final String STATE_KEY_PAGE_TO = "page_to";
 
@@ -62,6 +68,11 @@ public class AdvanceSearchTable extends LinearLayout {
     private Spinner mMinRating;
     private CheckBox mSrc;
     private EditText mMinRatingCount;
+    private CheckBox mLatestUploadDateEnabled;
+    private Button mLatestUploadDateButton;
+    private int mLatestUploadYear;
+    private int mLatestUploadMonth;
+    private int mLatestUploadDay;
     private CheckBox mSp;
     private EditText mSpf;
     private EditText mSpt;
@@ -119,6 +130,11 @@ public class AdvanceSearchTable extends LinearLayout {
 
         mSrc = (CheckBox) findViewById(R.id.minimum_rating_count);
         mMinRatingCount = (EditText) findViewById(R.id.search_min_rating_count);
+
+        mLatestUploadDateEnabled = (CheckBox) findViewById(R.id.latest_upload_date);
+        mLatestUploadDateButton = (Button) findViewById(R.id.search_latest_upload_date);
+        setLatestUploadDateSelection(Calendar.getInstance());
+        mLatestUploadDateButton.setOnClickListener(v -> showLatestUploadDatePicker());
 
 //        ViewGroup row5 = (ViewGroup) getChildAt(5);
 //        mSp = (CheckBox) row5.getChildAt(0);
@@ -186,6 +202,13 @@ public class AdvanceSearchTable extends LinearLayout {
         return -1;
     }
 
+    public String getLatestUploadDate() {
+        if (!mLatestUploadDateEnabled.isChecked()) {
+            return null;
+        }
+        return formatLatestUploadDate();
+    }
+
     public int getPageTo() {
         if (mSp.isChecked()) {
             return NumberUtils.parseIntSafely(mSpt.getText().toString(), -1);
@@ -226,6 +249,74 @@ public class AdvanceSearchTable extends LinearLayout {
         }
     }
 
+    public void setLatestUploadDate(String latestUploadDate) {
+        if (latestUploadDate == null) {
+            mLatestUploadDateEnabled.setChecked(false);
+            return;
+        }
+
+        String[] parts = latestUploadDate.split("-");
+        if (parts.length != 3) {
+            mLatestUploadDateEnabled.setChecked(false);
+            return;
+        }
+
+        int year = NumberUtils.parseIntSafely(parts[0], -1);
+        int month = NumberUtils.parseIntSafely(parts[1], -1);
+        int day = NumberUtils.parseIntSafely(parts[2], -1);
+        Calendar selected = Calendar.getInstance();
+        selected.setLenient(false);
+        selected.clear();
+        selected.set(year, month - 1, day);
+        try {
+            selected.getTimeInMillis();
+        } catch (IllegalArgumentException e) {
+            mLatestUploadDateEnabled.setChecked(false);
+            return;
+        }
+
+        setLatestUploadDateSelection(selected);
+        mLatestUploadDateEnabled.setChecked(true);
+    }
+
+    private void showLatestUploadDatePicker() {
+        DatePickerDialog dialog = new DatePickerDialog(
+                getContext(),
+                (view, year, month, day) -> {
+                    mLatestUploadYear = year;
+                    mLatestUploadMonth = month + 1;
+                    mLatestUploadDay = day;
+                    updateLatestUploadDateButton();
+                    mLatestUploadDateEnabled.setChecked(true);
+                },
+                mLatestUploadYear,
+                mLatestUploadMonth - 1,
+                mLatestUploadDay);
+
+        Calendar minDate = Calendar.getInstance();
+        minDate.clear();
+        minDate.set(2007, Calendar.MARCH, 20);
+        dialog.getDatePicker().setMinDate(minDate.getTimeInMillis());
+        dialog.getDatePicker().setMaxDate(System.currentTimeMillis());
+        dialog.show();
+    }
+
+    private void setLatestUploadDateSelection(Calendar selected) {
+        mLatestUploadYear = selected.get(Calendar.YEAR);
+        mLatestUploadMonth = selected.get(Calendar.MONTH) + 1;
+        mLatestUploadDay = selected.get(Calendar.DAY_OF_MONTH);
+        updateLatestUploadDateButton();
+    }
+
+    private void updateLatestUploadDateButton() {
+        mLatestUploadDateButton.setText(formatLatestUploadDate());
+    }
+
+    private String formatLatestUploadDate() {
+        return String.format(Locale.US, "%04d-%02d-%02d",
+                mLatestUploadYear, mLatestUploadMonth, mLatestUploadDay);
+    }
+
     public void setPageFrom(int pageFrom) {
         if (pageFrom > 0) {
 //            mSpf.setText(Integer.toString(pageFrom));
@@ -257,6 +348,7 @@ public class AdvanceSearchTable extends LinearLayout {
         state.putInt(STATE_KEY_ADVANCE_SEARCH, getAdvanceSearch());
         state.putInt(STATE_KEY_MIN_RATING, getMinRating());
         state.putInt(STATE_KEY_MIN_RATING_COUNT, getMinRatingCount());
+        state.putString(STATE_KEY_LATEST_UPLOAD_DATE, getLatestUploadDate());
         state.putInt(STATE_KEY_PAGE_FROM, getPageFrom());
         state.putInt(STATE_KEY_PAGE_TO, getPageTo());
         return state;
@@ -270,6 +362,7 @@ public class AdvanceSearchTable extends LinearLayout {
             setAdvanceSearch(savedState.getInt(STATE_KEY_ADVANCE_SEARCH));
             setMinRating(savedState.getInt(STATE_KEY_MIN_RATING));
             setMinRatingCount(savedState.getInt(STATE_KEY_MIN_RATING_COUNT, -1));
+            setLatestUploadDate(savedState.getString(STATE_KEY_LATEST_UPLOAD_DATE));
             setPageFrom(savedState.getInt(STATE_KEY_PAGE_FROM));
             setPageTo(savedState.getInt(STATE_KEY_PAGE_TO));
         }
