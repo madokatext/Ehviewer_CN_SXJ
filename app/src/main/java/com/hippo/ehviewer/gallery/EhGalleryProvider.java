@@ -118,8 +118,6 @@ public class EhGalleryProvider extends GalleryProvider2 implements SpiderQueen.O
                 notifyPagePercent(index, (Float) object);
             } else if (object instanceof String) {
                 notifyPageFailed(index, (String) object);
-            } else if (object == null) {
-                notifyPageWait(index);
             }
         }
     }
@@ -132,8 +130,6 @@ public class EhGalleryProvider extends GalleryProvider2 implements SpiderQueen.O
                 notifyPagePercent(index, (Float) object);
             } else if (object instanceof String) {
                 notifyPageFailed(index, (String) object);
-            } else if (object == null) {
-                notifyPageWait(index);
             }
         }
     }

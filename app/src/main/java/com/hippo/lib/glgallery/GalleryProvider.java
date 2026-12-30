@@ -17,6 +17,7 @@
 package com.hippo.lib.glgallery;
 
 import android.util.LruCache;
+import android.util.SparseArray;
 
 import androidx.annotation.IntDef;
 import androidx.annotation.UiThread;
@@ -39,6 +40,9 @@ public abstract class GalleryProvider {
     public static final int STATE_ERROR = -2;
 
     private final ConcurrentPool<NotifyTask> mNotifyTaskPool = new ConcurrentPool<>(5);
+    // SpiderQueen reports every 4 KiB. Queue at most one progress event per page
+    // so completed images never wait behind thousands of obsolete redraws.
+    private final SparseArray<NotifyTask> mPendingProgress = new SparseArray<>();
     private volatile Listener mListener;
     private volatile GLRoot mGLRoot;
 
@@ -83,6 +87,9 @@ public abstract class GalleryProvider {
     }
 
     public final void forceRequest(int index) {
+        // Normal requests already show progress when bound. A reload must
+        // enter the waiting state before the decoder can report success.
+        notifyPageWait(index);
         onForceRequest(index);
     }
 
@@ -147,15 +154,30 @@ public abstract class GalleryProvider {
             return;
         }
 
-        NotifyTask task = mNotifyTaskPool.pop();
-        if (task == null) {
-            task = new NotifyTask(listener, mNotifyTaskPool);
+        NotifyTask task;
+        synchronized (mPendingProgress) {
+            NotifyTask pending = mPendingProgress.get(index);
+            if (pending != null) {
+                if (type == NotifyTask.TYPE_PERCENT && pending.mTarget == listener) {
+                    pending.mPercent = percent;
+                    return;
+                }
+                // A later state supersedes the queued progress for this page.
+                mPendingProgress.remove(index);
+            }
+            task = mNotifyTaskPool.pop();
+            if (task == null) {
+                task = new NotifyTask();
+            }
+            task.setData(listener, type, index, percent, image, error);
+            if (type == NotifyTask.TYPE_PERCENT) {
+                mPendingProgress.put(index, task);
+            }
         }
-        task.setData(type, index, percent, image, error);
         glRoot.addOnGLIdleListener(task);
     }
 
-    private static class NotifyTask implements GLRoot.OnGLIdleListener {
+    private final class NotifyTask implements GLRoot.OnGLIdleListener {
 
         @IntDef({TYPE_DATA_CHANGED, NotifyTask.TYPE_WAIT, TYPE_PERCENT, TYPE_SUCCEED, TYPE_FAILED})
         @Retention(RetentionPolicy.SOURCE)
@@ -168,8 +190,7 @@ public abstract class GalleryProvider {
         public static final int TYPE_SUCCEED = 3;
         public static final int TYPE_FAILED = 4;
 
-        private final Listener mListener;
-        private final ConcurrentPool<NotifyTask> mPool;
+        private Listener mTarget;
 
         @Type
         private int mType;
@@ -178,12 +199,8 @@ public abstract class GalleryProvider {
         private ImageWrapper mImage;
         private String mError;
 
-        public NotifyTask(Listener listener, ConcurrentPool<NotifyTask> pool) {
-            mListener = listener;
-            mPool = pool;
-        }
-
-        public void setData(@Type int type, int index, float percent, ImageWrapper image, String error) {
+        void setData(Listener listener, @Type int type, int index, float percent, ImageWrapper image, String error) {
+            mTarget = listener;
             mType = type;
             mIndex = index;
             mPercent = percent;
@@ -193,35 +210,48 @@ public abstract class GalleryProvider {
 
         @Override
         public boolean onGLIdle(GLCanvas canvas, boolean renderRequested) {
+            boolean deliver = mTarget == mListener;
+            if (mType == TYPE_PERCENT) {
+                synchronized (mPendingProgress) {
+                    if (mPendingProgress.get(mIndex) == this) {
+                        mPendingProgress.remove(mIndex);
+                    } else {
+                        deliver = false;
+                    }
+                }
+            }
+            if (deliver) {
+                dispatch();
+            }
+            mTarget = null;
+            mImage = null;
+            mError = null;
+            mNotifyTaskPool.push(this);
+            return false;
+        }
+
+        private void dispatch() {
             switch (mType) {
                 case TYPE_DATA_CHANGED:
                     if (mIndex < 0) {
-                        mListener.onDataChanged();
+                        mTarget.onDataChanged();
                     } else {
-                        mListener.onDataChanged(mIndex);
+                        mTarget.onDataChanged(mIndex);
                     }
                     break;
                 case TYPE_WAIT:
-                    mListener.onPageWait(mIndex);
+                    mTarget.onPageWait(mIndex);
                     break;
                 case TYPE_PERCENT:
-                    mListener.onPagePercent(mIndex, mPercent);
+                    mTarget.onPagePercent(mIndex, mPercent);
                     break;
                 case TYPE_SUCCEED:
-                    mListener.onPageSucceed(mIndex, mImage);
+                    mTarget.onPageSucceed(mIndex, mImage);
                     break;
                 case TYPE_FAILED:
-                    mListener.onPageFailed(mIndex, mError);
+                    mTarget.onPageFailed(mIndex, mError);
                     break;
             }
-
-            // Clean data
-            mImage = null;
-            mError = null;
-            // Push back
-            mPool.push(this);
-
-            return false;
         }
     }
 
@@ -235,7 +265,7 @@ public abstract class GalleryProvider {
         }
 
         public void add(Integer key, ImageWrapper value) {
-            if (!value.getAnimated() && value.obtain()) {
+            if (!value.getAnimated() && sizeOf(key, value) <= maxSize() && value.obtain()) {
                 put(key, value);
             }
 //            if (value.getFormat() != Image1.FORMAT_GIF && value.getFormat() == Image1.FORMAT_WEBP && value.obtain()) {

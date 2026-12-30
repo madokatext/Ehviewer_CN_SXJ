@@ -18,7 +18,9 @@ package com.hippo.lib.glview.image;
 
 import android.graphics.RectF;
 import android.graphics.drawable.Animatable;
-import android.os.Process;
+import android.graphics.drawable.Drawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 
 import androidx.annotation.IntDef;
@@ -29,17 +31,12 @@ import com.hippo.lib.glview.glrenderer.GLCanvas;
 import com.hippo.lib.glview.glrenderer.NativeTexture;
 import com.hippo.lib.glview.glrenderer.Texture;
 import com.hippo.lib.glview.view.GLRoot;
-import com.hippo.lib.yorozuya.thread.InfiniteThreadExecutor;
-import com.hippo.lib.yorozuya.thread.PVLock;
-import com.hippo.lib.yorozuya.thread.PriorityThreadFactory;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.ref.WeakReference;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.LinkedList;
-import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 //public class ImageTexture implements Texture, Animatable {
@@ -694,7 +691,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 //    }
 //}
 
-public class ImageTexture implements Texture, Animatable {
+public class ImageTexture implements Texture, Animatable, Drawable.Callback {
 
     private static final int TILE_SMALL = 0;
     private static final int TILE_LARGE = 1;
@@ -708,36 +705,24 @@ public class ImageTexture implements Texture, Animatable {
     // We are targeting at 60fps, so we have 16ms for each frame.
     // In this 16ms, we use about 4~8 ms to upload tiles.
     private static final long UPLOAD_TILE_LIMIT = 4; // ms
-    private static final Executor sThreadExecutor;
-    private static final PVLock sPVLock;
+    private static final Handler FRAME_HANDLER = new Handler(Looper.getMainLooper());
     private static final Object sFreeTileLock = new Object();
     private static Tile sSmallFreeTileHead = null;
     private static Tile sLargeFreeTileHead = null;
 
-    static {
-        sThreadExecutor = new InfiniteThreadExecutor(10 * 1000, new LinkedList<Runnable>(),
-                new PriorityThreadFactory("ImageTexture$AnimateTask", Process.THREAD_PRIORITY_BACKGROUND));
-        sPVLock = new PVLock(3);
-    }
-
     private final ImageWrapper mImage;
-    private final Tile[] mTiles;  // Can be modified in different threads.
+    private final Tile[] mTiles;
     private final int mWidth;
-    // Should be protected by "synchronized."
     private final int mHeight;
     private final boolean mOpaque;
     private final RectF mSrcRect = new RectF();
     private final RectF mDestRect = new RectF();
-    private final AtomicBoolean mRunning = new AtomicBoolean();
-    private final AtomicBoolean mRequestAnimation = new AtomicBoolean();
     private final AtomicBoolean mFrameDirty = new AtomicBoolean();
-    private final AtomicBoolean mNeedRelease = new AtomicBoolean();
-    private final AtomicBoolean mReleased = new AtomicBoolean();
+    private volatile boolean mRunning;
+    private boolean mReleased;
     private int mUploadIndex = 0;
-    private boolean mImageBusy = false;
-    private Runnable mAnimateRunnable = null;
 
-    private WeakReference<Callback> mCallback;
+    private volatile WeakReference<Callback> mCallback;
 
     /**
      * Call {@link ImageWrapper#obtain()} first
@@ -873,52 +858,59 @@ public class ImageTexture implements Texture, Animatable {
         }
     }
 
+    public boolean isAnimated() {
+        return mImage.getAnimated();
+    }
+
     @Override
     public void start() {
-        synchronized (mImage) {
-            if (!mImageBusy) {
-                mImageBusy = true;
-            } else {
-                mRequestAnimation.lazySet(true);
-                return;
-            }
-        }
-
-        boolean end = mReleased.get() || mImage.isImageRecycled() || mNeedRelease.get() ||
-                (!mImage.getAnimated()) || mRunning.get();
-
-        synchronized (mImage) {
-            mImageBusy = false;
-        }
-
-        if (end) {
+        if (mRunning || mReleased || !isAnimated() || mImage.isRecycled()) {
             return;
         }
-
-        mRunning.lazySet(true);
-
-        synchronized (mImage) {
-            if (mAnimateRunnable == null) {
-                Runnable runnable = new AnimateRunnable();
-                mAnimateRunnable = runnable;
-                sThreadExecutor.execute(runnable);
-            }
-        }
+        mRunning = true;
+        mFrameDirty.set(true);
+        mImage.start(this);
     }
 
     @Override
     public void stop() {
-        mRunning.lazySet(false);
-        mRequestAnimation.lazySet(false);
+        if (mRunning) {
+            mRunning = false;
+            mImage.stop(this);
+            FRAME_HANDLER.removeCallbacksAndMessages(this);
+        }
     }
 
     @Override
     public boolean isRunning() {
-        return mRunning.get();
+        return mRunning;
+    }
+
+    // A software AnimatedImageDrawable schedules its next invalidation while
+    // drawing. Only signal the renderer here. All bitmap and GL work stays on GL.
+    @Override
+    public void invalidateDrawable(@NonNull Drawable who) {
+        if (mRunning) {
+            mFrameDirty.set(true);
+            invalidateSelf();
+        }
+    }
+
+    @Override
+    public void scheduleDrawable(@NonNull Drawable who, @NonNull Runnable what, long when) {
+        if (mRunning) {
+            FRAME_HANDLER.removeCallbacks(what, this);
+            FRAME_HANDLER.postAtTime(what, this, when);
+        }
+    }
+
+    @Override
+    public void unscheduleDrawable(@NonNull Drawable who, @NonNull Runnable what) {
+        FRAME_HANDLER.removeCallbacks(what, this);
     }
 
     private boolean uploadNextTile(GLCanvas canvas) {
-        if (mUploadIndex == mTiles.length) return true;
+        if (mReleased || mUploadIndex == mTiles.length) return true;
 
         synchronized (mTiles) {
             Tile next = mTiles[mUploadIndex++];
@@ -952,7 +944,7 @@ public class ImageTexture implements Texture, Animatable {
     @RenderThread
     private void syncFrame() {
         if (mFrameDirty.getAndSet(false)) {
-            // invalid tiles
+            mImage.renderFrame();
             for (Tile tile : mTiles) {
                 tile.invalidateContent();
             }
@@ -1060,33 +1052,13 @@ public class ImageTexture implements Texture, Animatable {
     }
 
     public void recycle() {
-        mRunning.lazySet(false);
-
-        for (Tile mTile : mTiles) {
-            mTile.free();
+        if (mReleased) return;
+        mReleased = true;
+        stop();
+        for (Tile tile : mTiles) {
+            tile.free();
         }
-
-        boolean releaseNow;
-
-        synchronized (mImage) {
-            if (!mImageBusy) {
-                releaseNow = true;
-                mImageBusy = true;
-            } else {
-                releaseNow = false;
-                mNeedRelease.lazySet(true);
-            }
-        }
-
-        if (releaseNow) {
-            if (!mReleased.get()) {
-                mImage.release();
-                mReleased.lazySet(true);
-            }
-            synchronized (mImage) {
-                mImageBusy = false;
-            }
-        }
+        mImage.release();
     }
 
     @IntDef({TILE_SMALL, TILE_LARGE})
@@ -1114,7 +1086,8 @@ public class ImageTexture implements Texture, Animatable {
         }
 
         public synchronized void addTexture(ImageTexture t) {
-            if (t.isReady()) return;
+            // Animated frames are uploaded on first visible draw, never before start().
+            if (t.isAnimated() || t.isReady()) return;
             mTextures.addLast(t);
 
             if (mIsQueued) return;
@@ -1223,107 +1196,6 @@ public class ImageTexture implements Texture, Animatable {
                     break;
                 default:
                     throw new IllegalStateException("Not support tile type: " + mTileType);
-            }
-        }
-    }
-
-    private class AnimateRunnable implements Runnable {
-
-        public void doRun() {
-            long lastTime = System.nanoTime();
-            long lastDelay = -1L;
-
-            synchronized (mImage) {
-                // Check released, image busy, Need release
-                if (mReleased.get() || mImage.isImageRecycled() || mImageBusy || mNeedRelease.get()) {
-                    mAnimateRunnable = null;
-                    return;
-                }
-                // Obtain image
-                mImageBusy = true;
-            }
-
-            synchronized (mImage) {
-                // Release image
-                mImageBusy = false;
-                // Check need release, frameCount <= 1
-                if (mNeedRelease.get() || !mImage.getAnimated()) {
-                    mAnimateRunnable = null;
-                    return;
-                }
-            }
-
-            if (mRequestAnimation.get()) {
-                mRunning.lazySet(true);
-            }
-
-            for (; ; ) {
-                // Obtain
-                synchronized (mImage) {
-                    // Check released, image busy, Need release, not running
-                    if (mReleased.get() || mImage.isImageRecycled() || mImageBusy || mNeedRelease.get() || !mRunning.get()) {
-                        mAnimateRunnable = null;
-                        return;
-                    }
-                    // Obtain image
-                    mImageBusy = true;
-                }
-
-                mImage.start();
-                long delay = mImage.getDelay();
-                long time = System.nanoTime();
-                if (-1L != lastDelay) {
-                    delay -= (time - lastTime) / 1000000 - lastDelay;
-                }
-                lastTime = time;
-                lastDelay = delay;
-                mFrameDirty.lazySet(true);
-                invalidateSelf();
-
-                synchronized (mImage) {
-                    // Release image
-                    mImageBusy = false;
-                }
-
-                if (delay > 0) {
-                    try {
-                        Thread.sleep(delay);
-                    } catch (InterruptedException e) {
-                        // Ignore
-                    }
-                }
-            }
-        }
-
-        @Override
-        public void run() {
-            doRun();
-
-            while (mNeedRelease.get()) {
-                // Obtain
-                synchronized (mImage) {
-                    // Check released
-                    if (mReleased.get() || mImage.isImageRecycled()) {
-                        break;
-                    }
-                    // Check image busy
-                    if (mImageBusy) {
-                        // Image is busy, means it is recycling
-                        break;
-                    }
-                    // Obtain image
-                    mImageBusy = true;
-                }
-
-                if (!mReleased.get()) {
-                    mImage.release();
-                    mReleased.lazySet(true);
-                }
-
-                synchronized (mImage) {
-                    // Release image
-                    mImageBusy = false;
-                }
             }
         }
     }

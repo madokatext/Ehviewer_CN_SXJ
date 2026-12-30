@@ -113,7 +113,6 @@ public class ArchiveGalleryProvider extends GalleryProvider2 {
         requests.notify();
       }
     }
-    notifyPageWait(index);
   }
 
   @Override

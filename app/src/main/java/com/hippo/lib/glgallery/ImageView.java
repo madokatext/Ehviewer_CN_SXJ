@@ -20,7 +20,6 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import com.hippo.lib.glview.anim.AlphaAnimation;
 import com.hippo.lib.glview.glrenderer.GLCanvas;
-import com.hippo.lib.glview.glrenderer.Texture;
 import com.hippo.lib.glview.image.ImageTexture;
 import com.hippo.lib.glview.view.GLView;
 import com.hippo.lib.yorozuya.AnimationUtils;
@@ -158,11 +157,9 @@ class ImageView extends GLView implements ImageTexture.Callback {
     protected void onPositionInRootChanged(int x, int y, int oldX, int oldY) {
         mPositionInRootDirty = true;
 
-        if (mImageTexture != null) {
+        if (mImageTexture != null && mImageTexture.isRunning()) {
             getValidRect(mValidRect);
-            if (!mValidRect.isEmpty()) {
-                mImageTexture.start();
-            } else {
+            if (mValidRect.isEmpty()) {
                 mImageTexture.stop();
             }
         }
@@ -210,11 +207,13 @@ class ImageView extends GLView implements ImageTexture.Callback {
                 mTextureHeight = 1;
             }
 
-            // Start alpha animation, do not show animation for image has no valid rect
+            // Clear any fade from a recycled page so the first animated frame
+            // is fully visible. A static image retains its normal fade-in.
             getValidRect(mValidRect);
-            if (!mValidRect.isEmpty()) {
+            if (imageTexture.isAnimated() && getGLRoot() != null) {
+                startAnimation(null, true);
+            } else if (!mValidRect.isEmpty()) {
                 startAnimation(mAlphaAnimation, true);
-                mImageTexture.start();
             }
         } else {
             mTextureWidth = 1;
@@ -227,6 +226,7 @@ class ImageView extends GLView implements ImageTexture.Callback {
         if (oldTextureWidth != mTextureWidth || oldTextureHeight != mTextureHeight) {
             requestLayout();
         }
+        invalidate();
     }
 
     public ImageTexture getImageTexture() {
@@ -579,7 +579,7 @@ class ImageView extends GLView implements ImageTexture.Callback {
 
     @Override
     public void onRender(GLCanvas canvas) {
-        Texture texture = mImageTexture;
+        ImageTexture texture = mImageTexture;
         if (texture == null) {
             return;
         }
@@ -592,8 +592,15 @@ class ImageView extends GLView implements ImageTexture.Callback {
             applyPositionInRoot();
         }
 
+        // The texture may arrive before layout. A size change alone does not
+        // trigger onPositionInRootChanged, so start on the first visible draw.
         if (!mSrcActual.isEmpty()) {
+            if (texture.isAnimated() && !texture.isRunning()) {
+                texture.start();
+            }
             texture.draw(canvas, mSrcActual, mDstActual);
+        } else {
+            texture.stop();
         }
     }
 

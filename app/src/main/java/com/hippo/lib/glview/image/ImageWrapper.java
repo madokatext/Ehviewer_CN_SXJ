@@ -18,6 +18,7 @@ package com.hippo.lib.glview.image;
 
 import android.graphics.Bitmap;
 import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
@@ -321,18 +322,16 @@ public class ImageWrapper {
         mImage.texImage(init, offsetX + mCut.left, offsetY + mCut.top, width, height);
     }
 
-    /**
-     * @see Image#start()
-     */
-    public void start() {
-        mImage.start();
+    public void start(Drawable.Callback callback) {
+        mImage.start(callback);
     }
 
-    /**
-     * @see Image#getDelay()
-     */
-    public int getDelay() {
-        return mImage.getDelay();
+    public void stop(Drawable.Callback callback) {
+        mImage.stop(callback);
+    }
+
+    public void renderFrame() {
+        mImage.renderFrame();
     }
 
     /**

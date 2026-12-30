@@ -161,8 +161,7 @@ public class LoadImageView extends FixedAspectImageView implements Unikery<Image
     }
 
     private void clearDrawable() {
-
-        // Set drawable null
+        stop();
         setImageDrawable(null);
     }
 
@@ -303,11 +302,10 @@ public class LoadImageView extends FixedAspectImageView implements Unikery<Image
     public boolean onGetValue(@NonNull Image value, int source) {
         Drawable drawable;
         try {
-            Drawable.ConstantState state = value.getDrawable().getConstantState();
-            if (state!=null){
+            drawable = value.getDrawable();
+            Drawable.ConstantState state = drawable.getConstantState();
+            if (!value.getAnimated() && state != null) {
                 drawable = state.newDrawable();
-            }else {
-                drawable = value.getDrawable();
             }
         } catch (Exception e) {
             // The image might be recycled because it is removed from memory cache.
@@ -315,16 +313,16 @@ public class LoadImageView extends FixedAspectImageView implements Unikery<Image
             return false;
         }
 
+        stop();
         if (Integer.MIN_VALUE != mOffsetX) {
-//            Drawable.ConstantState state = value.getDrawable().getConstantState();
-//            if (state != null) {
-//                drawable = state.newDrawable();
-//            }
             drawable = new PreciselyClipDrawable(drawable, mOffsetX, mOffsetY, mClipWidth, mClipHeight);
         }
 
         onPreSetImageDrawable(drawable, true);
-        if ((source == Conaco.SOURCE_DISK || source == Conaco.SOURCE_NETWORK) && isShown()) {
+        if (value.getAnimated()) {
+            setImageDrawable(drawable);
+            start();
+        } else if ((source == Conaco.SOURCE_DISK || source == Conaco.SOURCE_NETWORK) && isShown()) {
             Drawable[] layers = new Drawable[2];
             layers[0] = new ColorDrawable(Color.TRANSPARENT);
             layers[1] = drawable;

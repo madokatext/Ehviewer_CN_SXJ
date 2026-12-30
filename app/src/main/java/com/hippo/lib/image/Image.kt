@@ -4,6 +4,7 @@ import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.ImageDecoder.ALLOCATOR_DEFAULT
 import android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
@@ -11,6 +12,7 @@ import android.graphics.ImageDecoder.DecodeException
 import android.graphics.ImageDecoder.ImageInfo
 import android.graphics.ImageDecoder.Source
 import android.graphics.PixelFormat
+import android.graphics.drawable.Animatable
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.AnimationDrawable
 import android.graphics.drawable.BitmapDrawable
@@ -123,9 +125,8 @@ class Image private constructor(
         (mObtainedDrawable as? BitmapDrawable)?.bitmap?.width ?: mObtainedDrawable!!.intrinsicWidth
     val height = (mObtainedDrawable as? BitmapDrawable)?.bitmap?.height
         ?: mObtainedDrawable!!.intrinsicHeight
-    val isRecycled = mObtainedDrawable == null
-
-    private var started = false
+    val isRecycled: Boolean
+        get() = mObtainedDrawable == null
 
     @Synchronized
     fun recycle() {
@@ -142,17 +143,17 @@ class Image private constructor(
         mObtainedDrawable = null
         mBitmap?.recycle()
         mBitmap = null
-        release()
+        release.invoke()
     }
 
-    private fun prepareBitmap() {
-        if (mBitmap != null) return
-        mBitmap = createBitmap(width, height)
-    }
-
-    private fun updateBitmap() {
-        prepareBitmap()
-        mObtainedDrawable!!.draw(Canvas(mBitmap!!))
+    // Rasterize once per frame on the GL thread. Every tile must read the same
+    // snapshot, even if the next animation tick arrives during the upload.
+    fun renderFrame() {
+        val drawable = mObtainedDrawable ?: return
+        val bitmap = mBitmap ?: createBitmap(width, height).also { mBitmap = it }
+        bitmap.eraseColor(Color.TRANSPARENT)
+        drawable.setBounds(0, 0, width, height)
+        drawable.draw(Canvas(bitmap))
     }
 
     @Synchronized
@@ -168,7 +169,7 @@ class Image private constructor(
     @Synchronized
     fun release() {
         --mReferences
-        if (mReferences <= 0 && isRecycled) {
+        if (mReferences <= 0 && !isRecycled) {
             recycle()
         }
     }
@@ -182,8 +183,7 @@ class Image private constructor(
         check(!hardware) { "Hardware buffer cannot be used in glgallery" }
         try {
             val bitmap: Bitmap = if (animated) {
-                updateBitmap()
-                mBitmap!!
+                mBitmap ?: return
             } else {
                 if (mObtainedDrawable == null) {
                     return
@@ -215,20 +215,21 @@ class Image private constructor(
         }
     }
 
-    fun start() {
-        if (!started) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                (mObtainedDrawable as AnimatedImageDrawable?)?.start()
-            }
+    fun start(callback: Drawable.Callback) {
+        val drawable = mObtainedDrawable ?: return
+        if (drawable is Animatable) {
+            drawable.callback = callback
+            drawable.start()
         }
     }
 
-    val delay: Int
-        get() {
-            if (animated)
-                return 10
-            return 0
+    fun stop(callback: Drawable.Callback) {
+        val drawable = mObtainedDrawable ?: return
+        if (drawable.callback === callback && drawable is Animatable) {
+            drawable.callback = null
+            drawable.stop()
         }
+    }
 
     @get:SuppressWarnings("deprecation")
     val isOpaque: Boolean

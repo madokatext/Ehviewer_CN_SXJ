@@ -93,7 +93,6 @@ public class DirGalleryProvider extends GalleryProvider2 implements Runnable {
                 mRequests.notify();
             }
         }
-        notifyPageWait(index);
     }
 
     @Override

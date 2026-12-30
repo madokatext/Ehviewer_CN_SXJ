@@ -89,7 +89,8 @@ public class ImageBitmapHelper implements ValueHelper<Image> {
     @Override
     public boolean useMemoryCache(@NonNull String key, Image value) {
         if (value != null) {
-            return value.getWidth() * value.getHeight() <= MAX_CACHE_SIZE
+            // Each animated drawable needs its own view callback and playback state.
+            return !value.getAnimated() && value.getWidth() * value.getHeight() <= MAX_CACHE_SIZE
                     /* value.getByteCount() <= MAX_CACHE_BYTE_COUNT TODO Update Image */;
         } else {
             return true;

@@ -42,16 +42,8 @@ public class SimpleAdapter extends GalleryView.Adapter implements GalleryProvide
 
     @Override
     public void onBind(GalleryPageView view, int index) {
+        showWait(view, index);
         mProvider.request(index);
-        view.showInfo();
-        view.setImage(null);
-        if (mShowIndex) {
-            view.setPage(index + 1);
-        } else {
-            view.hidePage();
-        }
-        view.setProgress(GalleryPageView.PROGRESS_INDETERMINATE);
-        view.setError(null, null);
     }
 
     @Override
@@ -76,26 +68,30 @@ public class SimpleAdapter extends GalleryView.Adapter implements GalleryProvide
         mGalleryView.onDataChanged();
     }
 
+    private void showWait(GalleryPageView view, int index) {
+        view.showInfo();
+        view.setImage(null);
+        if (mShowIndex) {
+            view.setPage(index + 1);
+        } else {
+            view.hidePage();
+        }
+        view.setProgress(GalleryPageView.PROGRESS_INDETERMINATE);
+        view.setError(null, null);
+    }
+
     @Override
     public void onPageWait(int index) {
         GalleryPageView page = findPageByIndex(index);
         if (page != null) {
-            page.showInfo();
-            page.setImage(null);
-            if (mShowIndex) {
-                page.setPage(index + 1);
-            } else {
-                page.hidePage();
-            }
-            page.setProgress(GalleryPageView.PROGRESS_INDETERMINATE);
-            page.setError(null, null);
+            showWait(page, index);
         }
     }
 
     @Override
     public void onPagePercent(int index, float percent) {
         GalleryPageView page = findPageByIndex(index);
-        if (page != null) {
+        if (page != null && !page.isLoaded()) {
             page.showInfo();
             page.setImage(null);
             if (mShowIndex) {
@@ -152,6 +148,8 @@ public class SimpleAdapter extends GalleryView.Adapter implements GalleryProvide
     public void onDataChanged(int index) {
         GalleryPageView page = findPageByIndex(index);
         if (page != null) {
+            // Show decoding progress before a fast decoder can post success.
+            showWait(page, index);
             mProvider.request(index);
         }
     }
