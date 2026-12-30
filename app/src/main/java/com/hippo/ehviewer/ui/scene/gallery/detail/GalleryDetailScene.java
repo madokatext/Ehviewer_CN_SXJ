@@ -32,10 +32,8 @@ import android.text.TextUtils;
 import android.util.Pair;
 import android.view.Gravity;
 import android.view.LayoutInflater;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.ViewParent;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.ImageView;
@@ -59,7 +57,6 @@ import androidx.transition.TransitionInflater;
 import com.hippo.android.resource.AttrResources;
 import com.hippo.beerbelly.BeerBelly;
 import com.hippo.drawable.RoundSideRectDrawable;
-import com.hippo.drawerlayout.DrawerLayout;
 import com.hippo.ehviewer.Analytics;
 import com.hippo.ehviewer.AppConfig;
 import com.hippo.ehviewer.EhApplication;
@@ -169,6 +166,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     public static final String ACTION_GID_TOKEN = "action_gid_token";
 
     public static final String KEY_GALLERY_INFO = "gallery_info";
+    public static final String KEY_EX_ONLY = "ex_only";
     public static final String KEY_GID = "gid";
     public static final String KEY_TOKEN = "token";
     public static final String KEY_PAGE = "page";
@@ -524,34 +522,6 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         assert context != null;
         AssertUtils.assertNotNull(context);
 
-        View actionsScrollView = ViewUtils.$$(view, R.id.actions_scroll_view);
-        setDrawerGestureBlocker(new DrawerLayout.GestureBlocker() {
-            private void transformPointToViewLocal(int[] point, View child) {
-                ViewParent viewParent = child.getParent();
-
-                while (viewParent instanceof View view) {
-                    point[0] += view.getScrollX() - child.getLeft();
-                    point[1] += view.getScrollY() - child.getTop();
-
-                    if (view instanceof DrawerLayout) {
-                        break;
-                    }
-
-                    child = view;
-                    viewParent = child.getParent();
-                }
-            }
-
-            @Override
-            public boolean shouldBlockGesture(MotionEvent ev) {
-                int[] point = new int[]{(int) ev.getX(), (int) ev.getY()};
-                transformPointToViewLocal(point, actionsScrollView);
-                return !isDrawersVisible()
-                        && point[0] > 0 && point[0] < actionsScrollView.getWidth()
-                        && point[1] > 0 && point[1] < actionsScrollView.getHeight();
-            }
-        });
-
         Drawable drawable = DrawableManager.getVectorDrawable(context, R.drawable.big_sad_pandroid);
         drawable.setBounds(0, 0, drawable.getIntrinsicWidth(), drawable.getIntrinsicHeight());
         mTip.setCompoundDrawables(null, drawable, null, null);
@@ -681,8 +651,14 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     }
 
     @Override
+    public boolean needShowLeftDrawer() {
+        return false;
+    }
+
+    @Override
     public void onViewCreated(View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
+        ((GalleryDetailLayout) view).setOnSwipeBackListener(this::onBackPressed);
     }
 
     @Override
@@ -701,8 +677,6 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         Context context = getEHContext();
         AssertUtils.assertNotNull(context);
         EhApplication.getDownloadManager(context).removeDownloadInfoListener(this);
-
-        setDrawerGestureBlocker(null);
 
         mTip = null;
         mViewTransition = null;
@@ -1367,6 +1341,14 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         return null;
     }
 
+    private void startRelatedSearch(ListUrlBuilder builder) {
+        Bundle args = getArguments();
+        if (args != null && args.getBoolean(KEY_EX_ONLY) && Settings.getGallerySite() == EhUrl.SITE_EX) {
+            builder.enableExOnly();
+        }
+        GalleryListScene.startScene(this, builder);
+    }
+
     private void showSimilarGalleryList() {
         GalleryDetail gd = mGalleryDetail;
         if (null == gd) {
@@ -1377,7 +1359,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             ListUrlBuilder lub = new ListUrlBuilder();
             lub.setMode(ListUrlBuilder.MODE_NORMAL);
             lub.setKeyword("\"" + keyword + "\"");
-            GalleryListScene.startScene(this, lub);
+            startRelatedSearch(lub);
             return;
         }
         String artist = getArtist(gd.tags);
@@ -1385,14 +1367,14 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             ListUrlBuilder lub = new ListUrlBuilder();
             lub.setMode(ListUrlBuilder.MODE_TAG);
             lub.setKeyword("artist:" + artist);
-            GalleryListScene.startScene(this, lub);
+            startRelatedSearch(lub);
             return;
         }
         if (null != gd.uploader) {
             ListUrlBuilder lub = new ListUrlBuilder();
             lub.setMode(ListUrlBuilder.MODE_UPLOADER);
             lub.setKeyword(gd.uploader);
-            GalleryListScene.startScene(this, lub);
+            startRelatedSearch(lub);
         }
     }
 
@@ -1421,7 +1403,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
                 lub.setImagePath(temp.getPath());
                 lub.setUseSimilarityScan(true);
                 lub.setShowExpunged(true);
-                GalleryListScene.startScene(this, lub);
+                startRelatedSearch(lub);
             }
         } catch (FileNotFoundException e) {
             // Ignore
@@ -1455,7 +1437,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             ListUrlBuilder lub = new ListUrlBuilder();
             lub.setMode(ListUrlBuilder.MODE_UPLOADER);
             lub.setKeyword(uploader);
-            GalleryListScene.startScene(this, lub);
+            startRelatedSearch(lub);
         } else if (mCategory == v) {
             int category = getCategory();
             if (category == -1) {
@@ -1463,7 +1445,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             }
             ListUrlBuilder lub = new ListUrlBuilder();
             lub.setCategory(category);
-            GalleryListScene.startScene(this, lub);
+            startRelatedSearch(lub);
         } else if (mDownload == v) {
             onDownload();
         } else if (mHaveNewVersion == v) {
@@ -1591,7 +1573,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
                 ListUrlBuilder lub = new ListUrlBuilder();
                 lub.setMode(ListUrlBuilder.MODE_TAG);
                 lub.setKeyword(tag);
-                GalleryListScene.startScene(this, lub);
+                startRelatedSearch(lub);
                 return;
             }
 

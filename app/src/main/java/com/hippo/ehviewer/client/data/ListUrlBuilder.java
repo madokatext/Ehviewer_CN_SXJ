@@ -70,7 +70,7 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
 
     // Keep quick-search database compatibility by storing the local-only threshold in the
     // unused high bits of the existing advanceSearch field.
-    private static final int ADVANCE_SEARCH_FLAGS_MASK = 0x7ff;
+    private static final int ADVANCE_SEARCH_FLAGS_MASK = 0x7ff | AdvanceSearchTable.EX_ONLY;
     private static final int MIN_RATING_COUNT_SHIFT = 11;
     private static final int MIN_RATING_COUNT_MASK = 0xfffff;
 
@@ -174,6 +174,17 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
 
     public void setAdvanceSearch(int advanceSearch) {
         mAdvanceSearch = advanceSearch;
+    }
+
+    public boolean isExOnly() {
+        return mAdvanceSearch != -1 && (mAdvanceSearch & AdvanceSearchTable.EX_ONLY) != 0;
+    }
+
+    public void enableExOnly() {
+        if (mAdvanceSearch == -1) {
+            mAdvanceSearch = DEFAULT_ADVANCE;
+        }
+        mAdvanceSearch |= AdvanceSearchTable.EX_ONLY;
     }
 
     public int getMinRating() {
@@ -363,7 +374,7 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
     }
 
     private int packAdvanceSearch() {
-        if (mAdvanceSearch < 0) {
+        if (mAdvanceSearch == -1) {
             return -1;
         }
         int minRatingCount = Math.max(0, Math.min(mMinRatingCount, MIN_RATING_COUNT_MASK));
@@ -372,7 +383,7 @@ public class ListUrlBuilder implements Cloneable, Parcelable {
     }
 
     private void unpackAdvanceSearch(int packedAdvanceSearch) {
-        if (packedAdvanceSearch < 0) {
+        if (packedAdvanceSearch == -1) {
             mAdvanceSearch = -1;
             mMinRatingCount = -1;
             return;

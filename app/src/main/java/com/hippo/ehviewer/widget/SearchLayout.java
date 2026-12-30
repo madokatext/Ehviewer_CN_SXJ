@@ -258,6 +258,30 @@ public class SearchLayout extends EasyRecyclerView implements CompoundButton.OnC
         }
     }
 
+    public void updateSite() {
+        mTableAdvanceSearch.updateSite();
+        updateImageNotice();
+    }
+
+    public void setExOnly(boolean enabled) {
+        mTableAdvanceSearch.setExOnly(enabled);
+        if (enabled) {
+            mEnableAdvanceSwitch.setChecked(true);
+        }
+        updateImageNotice();
+    }
+
+    private void updateImageNotice() {
+        mImageView.findViewById(R.id.search_ex_only_image_notice).setVisibility(
+                mEnableAdvance && mTableAdvanceSearch.isExOnly() ? VISIBLE : GONE);
+    }
+
+    public void applyExOnly(ListUrlBuilder builder) {
+        if (mEnableAdvance && mTableAdvanceSearch.isExOnly()) {
+            builder.enableExOnly();
+        }
+    }
+
     public void formatListUrlBuilder(ListUrlBuilder urlBuilder, String query) throws EhException {
         urlBuilder.reset();
 
@@ -293,6 +317,7 @@ public class SearchLayout extends EasyRecyclerView implements CompoundButton.OnC
             case SEARCH_MODE_IMAGE:
                 urlBuilder.setMode(ListUrlBuilder.MODE_IMAGE_SEARCH);
                 mImageView.formatListUrlBuilder(urlBuilder);
+                applyExOnly(urlBuilder);
                 break;
         }
     }
@@ -319,6 +344,7 @@ public class SearchLayout extends EasyRecyclerView implements CompoundButton.OnC
     public void toggleSearchMode() {
         int oldItemCount = mAdapter.getItemCount();
 
+        updateImageNotice();
         mSearchMode++;
         if (mSearchMode > SEARCH_MODE_IMAGE) {
             mSearchMode = SEARCH_MODE_NORMAL;
@@ -429,6 +455,7 @@ public class SearchLayout extends EasyRecyclerView implements CompoundButton.OnC
                         content.addView(mAdvanceView);
                         break;
                     case ITEM_TYPE_IMAGE:
+                        updateImageNotice();
                         title.setText(R.string.search_image);
                         ViewUtils.removeFromParent(mImageView);
                         content.addView(mImageView);

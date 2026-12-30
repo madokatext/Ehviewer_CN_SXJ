@@ -158,7 +158,7 @@ public class EhClient {
                         return EhEngine.signIn(this, mOkHttpClient, (String) params[0], (String) params[1]);
                     case METHOD_GET_GALLERY_LIST:
                         return EhEngine.getGalleryList(this, mOkHttpClient, (String) params[0],
-                                (int) params[1], (int) params[2]);
+                                (int) params[1], (int) params[2], params.length > 3 && (boolean) params[3]);
                     case METHOD_GET_GALLERY_DETAIL:
                         return EhEngine.getGalleryDetail(this, mOkHttpClient, (String) params[0]);
                     case METHOD_GET_PREVIEW_SET:
@@ -189,7 +189,9 @@ public class EhClient {
                     case METHOD_VOTE_COMMENT:
                         return EhEngine.voteComment(this, mOkHttpClient, (Long) params[0], (String) params[1], (Long) params[2], (String) params[3], (Long) params[4], (Integer) params[5]);
                     case METHOD_IMAGE_SEARCH:
-                        return EhEngine.imageSearch(this, mImageOkHttpClient, (File) params[0], (Boolean) params[1], (Boolean) params[2], (Boolean) params[3]);
+                        return EhEngine.imageSearch(this, mImageOkHttpClient, (File) params[0],
+                                (boolean) params[1], (boolean) params[2], (boolean) params[3],
+                                params.length > 4 && (boolean) params[4]);
                     case METHOD_ARCHIVE_LIST:
                         return EhEngine.getArchiveList(this, mOkHttpClient, (String) params[0], (Long) params[1], (String) params[2]);
                     case METHOD_ARCHIVER:

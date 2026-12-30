@@ -15,7 +15,7 @@
   ~ limitations under the License.
   -->
 <!--内容详情页-->
-<FrameLayout
+<com.hippo.ehviewer.ui.scene.gallery.detail.GalleryDetailLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/main"
     android:layout_width="match_parent"
@@ -49,4 +49,4 @@
         android:drawablePadding="8dp"
         style="@style/TextAppearance.AppCompat.Medium"/>
 
-</FrameLayout>
+</com.hippo.ehviewer.ui.scene.gallery.detail.GalleryDetailLayout>

@@ -117,6 +117,15 @@
             android:text="@string/search_sh"/>
     </LinearLayout>
 
+    <CheckBox
+        android:id="@+id/search_ex_only"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/advance_search_table_item_margin"
+        android:layout_marginBottom="@dimen/advance_search_table_item_margin"
+        android:visibility="gone"
+        android:text="@string/search_ex_only"/>
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

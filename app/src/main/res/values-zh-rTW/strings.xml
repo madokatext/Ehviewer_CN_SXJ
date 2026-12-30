@@ -194,6 +194,9 @@
     <string name="search_sh">顯示已被移除的的圖庫</string>
     <string name="search_sr">最低評分：</string>
     <string name="search_src">最低評分人數：</string>
+    <string name="search_ex_only">只看裏站作品</string>
+    <string name="search_ex_only_continue">這幾頁沒有裏站獨有作品，點選繼續搜尋</string>
+    <string name="search_ex_only_image_notice">已開啟「只看裏站作品」，搜尋時會將圖片分別傳送到裏站和表站。</string>
     <string name="search_latest_upload_date">最晚上傳日期：</string>
     <string name="search_select_date">選擇日期</string>
     <string name="search_sp">頁數：</string>

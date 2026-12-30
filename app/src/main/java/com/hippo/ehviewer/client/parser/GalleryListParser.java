@@ -100,6 +100,34 @@ public class GalleryListParser {
         }
     }
 
+    // The regular parser tolerates malformed pages. For a difference, treating a
+    // failed public search as zero matches would expose the entire ExHentai page.
+    public static Result parseForComparison(@NonNull String body, int mode) throws Exception {
+        Document document = Jsoup.parse(body);
+        if (document.selectFirst(".itg .glname") == null) {
+            for (Element paragraph : document.getElementsByTag("p")) {
+                String text = paragraph.text();
+                boolean noWatchedTags = text.startsWith("You do not have any watched tags");
+                if (noWatchedTags || "No hits found".equals(text) || "No hits found.".equals(text)) {
+                    Result empty = new Result();
+                    empty.noWatchedTags = noWatchedTags;
+                    return empty;
+                }
+            }
+            throw new ParseException("Missing gallery list", body);
+        }
+        Result result = parse(document, body, mode);
+        if (result.galleryInfoList.isEmpty()) {
+            throw new ParseException("Unrecognized gallery list", body);
+        }
+        for (GalleryInfo gallery : result.galleryInfoList) {
+            if (gallery.gid <= 0) {
+                throw new ParseException("Missing gallery ID", body);
+            }
+        }
+        return result;
+    }
+
     public static Result parse(@NonNull Document d,@NonNull String body, int mode) throws Exception {
         Result result = new Result();
         try {

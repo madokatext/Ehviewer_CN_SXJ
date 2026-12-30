@@ -73,13 +73,16 @@ import com.hippo.lib.yorozuya.AssertUtils;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import okhttp3.Call;
 import okhttp3.FormBody;
 import okhttp3.Headers;
+import okhttp3.HttpUrl;
 import okhttp3.MediaType;
 import okhttp3.MultipartBody;
 import okhttp3.OkHttpClient;
@@ -102,6 +105,9 @@ public class EhEngine {
     private static final String SAD_PANDA_LENGTH = "9615";
 
     private static final String KOKOMADE_URL = "https://exhentai.org/img/kokomade.jpg";
+
+    // Limit automatic scanning when many consecutive pages have no exclusive results.
+    private static final int MAX_EX_ONLY_PAGES_PER_LOAD = 5;
 
     private static final long RATING_COUNT_CACHE_TTL = 3 * 60 * 1000L;
     private static final LruCache<Long, RatingCountCacheEntry> RATING_COUNT_CACHE =
@@ -277,42 +283,154 @@ public class EhEngine {
     public static GalleryListParser.Result getGalleryList(@Nullable EhClient.Task task, OkHttpClient okHttpClient,
                                                           String url, int mode,
                                                           int minRatingCount) throws Throwable {
-        String referer = EhUrl.getReferer();
-        Log.d(TAG, url);
-        Request request = new EhRequestBuilder(url, referer).build();
-        Call call = okHttpClient.newCall(request);
+        return getGalleryList(task, okHttpClient, url, mode, minRatingCount, false);
+    }
 
-        // Put call
-        if (null != task) {
+    static GalleryListParser.Result getGalleryList(@Nullable EhClient.Task task, OkHttpClient client,
+                                                    String url, int mode, int minRatingCount,
+                                                    boolean exOnly) throws Throwable {
+        Request request = new EhRequestBuilder(url, EhUrl.getReferer()).build();
+        if (exOnly && Settings.getGallerySite() == EhUrl.SITE_EX) {
+            return getExOnlyList(task, client, request, mode, minRatingCount);
+        }
+        GalleryListParser.Result result = fetchGalleryPage(task, client, request, mode, false);
+        fillGalleryList(task, client, result.galleryInfoList, url, true);
+        filterGalleryListByRatingCount(task, client, result.galleryInfoList, url, minRatingCount);
+        return result;
+    }
+
+    private static GalleryListParser.Result fetchGalleryPage(@Nullable EhClient.Task task,
+            OkHttpClient client, Request request, int mode, boolean compare) throws Throwable {
+        // ChromeRequestBuilder pins Host. Let OkHttp recalculate it when an
+        // image upload redirects from the upload server to the gallery site.
+        if (compare && request.body() != null) {
+            request = request.newBuilder().removeHeader("Host").build();
+        }
+        Call call = client.newCall(request);
+        if (task != null) {
             task.setCall(call);
         }
-
         String body = null;
         Headers headers = null;
-        GalleryListParser.Result result;
         int code = -1;
-        try {
-            Response response = call.execute();
+        try (Response response = call.execute()) {
             code = response.code();
             headers = response.headers();
-            assert response.body() != null;
             body = response.body().string();
-            result = GalleryListParser.parse(body, mode);
+            if (compare) {
+                if (!response.isSuccessful()) {
+                    throw new StatusCodeException(code);
+                }
+                HttpUrl target = response.request().url();
+                String host = request.url().host();
+                if (!host.equals(target.host()) && !host.equals("upld." + target.host())) {
+                    throw new ParseException("Unexpected search redirect", body);
+                }
+                GalleryListParser.Result result = GalleryListParser.parseForComparison(body, mode);
+                result.prevHref = resolveSearchLink(target, result.prevHref);
+                result.nextHref = resolveSearchLink(target, result.nextHref);
+                return result;
+            }
+            GalleryListParser.Result result = GalleryListParser.parse(body, mode);
+            if (code == 200 && EhUrl.HOST_EX.equals(request.url().toString()) && body.isEmpty()) {
+                result.customErrorString = GetText.getString(R.string.error_igneous_wrong);
+            }
+            return result;
         } catch (Throwable e) {
             ExceptionUtils.throwIfFatal(e);
             throwException(call, code, headers, body, e);
             throw e;
         }
+    }
 
-        fillGalleryList(task, okHttpClient, result.galleryInfoList, url, true);
-        filterGalleryListByRatingCount(task, okHttpClient, result.galleryInfoList,
-                url, minRatingCount);
-
-        if (code == 200 && url.equals("https://exhentai.org/") && body.isEmpty()) {
-            result.customErrorString = GetText.getString(R.string.error_igneous_wrong);
+    private static String resolveSearchLink(HttpUrl base, String href) throws EhException {
+        if (TextUtils.isEmpty(href) || href.startsWith("#")) {
+            return "";
         }
+        HttpUrl link = base.resolve(href);
+        if (link == null || !link.isHttps() || !link.host().equals(base.host()) || link.equals(base)) {
+            throw new EhException(GetText.getString(R.string.error_parse_error));
+        }
+        return link.toString();
+    }
 
-        return result;
+    private static Request publicSearchRequest(Request exRequest) throws EhException {
+        if (EhUrl.URL_IMAGE_SEARCH_EX.equals(exRequest.url().toString())) {
+            return new EhRequestBuilder(EhUrl.URL_IMAGE_SEARCH_E, EhUrl.HOST_E, EhUrl.ORIGIN_E)
+                    .post(exRequest.body()).build();
+        }
+        if (!EhUrl.DOMAIN_EX.equals(exRequest.url().host())) {
+            throw new EhException(GetText.getString(R.string.error_parse_error));
+        }
+        // Reuse the ExHentai cursor, including seek/jump, instead of comparing ordinal
+        // pages that drift apart as soon as one site has additional results.
+        HttpUrl url = exRequest.url().newBuilder().host(EhUrl.DOMAIN_E).build();
+        return new EhRequestBuilder(url.toString(), EhUrl.REFERER_E).build();
+    }
+
+    private static Set<Long> getPublicGalleryIds(@Nullable EhClient.Task task, OkHttpClient client,
+            Request request, int mode, int windowSize, boolean previous) throws Throwable {
+        Set<Long> ids = new HashSet<>();
+        while (true) {
+            int before = ids.size();
+            GalleryListParser.Result page = fetchGalleryPage(task, client, request, mode, true);
+            for (GalleryInfo gallery : page.galleryInfoList) {
+                ids.add(gallery.gid);
+            }
+            // The sites can use different page sizes for the same search window.
+            String more = previous ? page.prevHref : page.nextHref;
+            if (ids.size() >= windowSize || TextUtils.isEmpty(more)) {
+                return ids;
+            }
+            if (ids.size() == before) {
+                throw new EhException(GetText.getString(R.string.error_parse_error));
+            }
+            request = new EhRequestBuilder(more, EhUrl.REFERER_E).build();
+        }
+    }
+
+    private static GalleryListParser.Result getExOnlyList(@Nullable EhClient.Task task,
+            OkHttpClient client, Request request, int mode, int minRatingCount) throws Throwable {
+        boolean previous = request.url().queryParameter("prev") != null;
+        Set<HttpUrl> visited = new HashSet<>();
+        String oppositeLink = null;
+        while (true) {
+            if (!visited.add(request.url())) {
+                throw new EhException(GetText.getString(R.string.error_parse_error));
+            }
+            Request publicRequest = publicSearchRequest(request);
+            GalleryListParser.Result result = fetchGalleryPage(task, client, request, mode, true);
+            if (visited.size() == 1) {
+                oppositeLink = previous ? result.nextHref : result.prevHref;
+            }
+
+            List<GalleryInfo> galleries = result.galleryInfoList;
+            Set<Long> publicIds = getPublicGalleryIds(task, client, publicRequest, mode,
+                    galleries.size(), previous);
+            // Preserve ExHentai order and metadata. Only enrich surviving galleries.
+            for (int i = galleries.size() - 1; i >= 0; i--) {
+                if (publicIds.contains(galleries.get(i).gid)) {
+                    galleries.remove(i);
+                }
+            }
+            String url = request.url().toString();
+            fillGalleryList(task, client, galleries, url, true);
+            filterGalleryListByRatingCount(task, client, galleries, url, minRatingCount);
+
+            String more = previous ? result.prevHref : result.nextHref;
+            if (!galleries.isEmpty() || TextUtils.isEmpty(more)
+                    || visited.size() >= MAX_EX_ONLY_PAGES_PER_LOAD) {
+                // Do not revisit skipped pages or advertise the unfiltered site's total.
+                if (previous) {
+                    result.nextHref = oppositeLink;
+                } else {
+                    result.prevHref = oppositeLink;
+                }
+                result.resultCount = null;
+                return result;
+            }
+            request = new EhRequestBuilder(more, EhUrl.REFERER_EX).build();
+        }
     }
 
     private static void filterGalleryListByRatingCount(@Nullable EhClient.Task task,
@@ -1190,6 +1308,11 @@ public class EhEngine {
      */
     public static GalleryListParser.Result imageSearch(@Nullable EhClient.Task task, OkHttpClient okHttpClient,
                                                        File image, boolean uss, boolean osc, boolean se) throws Throwable {
+        return imageSearch(task, okHttpClient, image, uss, osc, se, false);
+    }
+
+    static GalleryListParser.Result imageSearch(@Nullable EhClient.Task task, OkHttpClient okHttpClient,
+            File image, boolean uss, boolean osc, boolean se, boolean exOnly) throws Throwable {
         String imageName = image.getName();
         String fileName;
         File imageFile;
@@ -1238,6 +1361,17 @@ public class EhEngine {
         Request request = new EhRequestBuilder(url, referer, origin)
                 .post(builder.build())
                 .build();
+        if (exOnly && EhUrl.URL_IMAGE_SEARCH_EX.equals(url)) {
+            try {
+                // Each upload redirects to its site's own search results.
+                OkHttpClient client = okHttpClient.newBuilder().followRedirects(true).build();
+                return getExOnlyList(task, client, request, MODE_NORMAL, -1);
+            } finally {
+                if (shouldDelete) {
+                    imageFile.delete();
+                }
+            }
+        }
         Call call = okHttpClient.newCall(request);
 
         // Put call

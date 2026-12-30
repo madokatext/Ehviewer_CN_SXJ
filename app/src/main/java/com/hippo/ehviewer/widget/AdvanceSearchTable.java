@@ -29,6 +29,8 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
 import com.hippo.ehviewer.R;
+import com.hippo.ehviewer.Settings;
+import com.hippo.ehviewer.client.EhUrl;
 import com.hippo.lib.yorozuya.NumberUtils;
 
 import java.util.Calendar;
@@ -55,6 +57,8 @@ public class AdvanceSearchTable extends LinearLayout {
     public static final int SFL = 0x100;
     public static final int SFU = 0x200;
     public static final int SFT = 0x400;
+    // Local flag. Keep bits 11..30 free for the saved minimum rating count.
+    public static final int EX_ONLY = Integer.MIN_VALUE;
 
     private CheckBox mSname;
     private CheckBox mStags;
@@ -64,6 +68,7 @@ public class AdvanceSearchTable extends LinearLayout {
     private CheckBox mSdt1;
     private CheckBox mSdt2;
     private CheckBox mSh;
+    private CheckBox mExOnly;
     private CheckBox mSr;
     private Spinner mMinRating;
     private CheckBox mSrc;
@@ -121,6 +126,8 @@ public class AdvanceSearchTable extends LinearLayout {
 //        mSh = (CheckBox) row3.getChildAt(1);
         mSdt2 = (CheckBox) findViewById(R.id.search_downvoted_tags);
         mSh = (CheckBox) findViewById(R.id.search_expunged_galleries);
+        mExOnly = findViewById(R.id.search_ex_only);
+        updateSite();
 
 //        ViewGroup row4 = (ViewGroup) getChildAt(4);
 //        mSr = (CheckBox) row4.getChildAt(0);
@@ -162,6 +169,18 @@ public class AdvanceSearchTable extends LinearLayout {
         });
     }
 
+    public void updateSite() {
+        mExOnly.setVisibility(Settings.getGallerySite() == EhUrl.SITE_EX ? VISIBLE : GONE);
+    }
+
+    public boolean isExOnly() {
+        return Settings.getGallerySite() == EhUrl.SITE_EX && mExOnly.isChecked();
+    }
+
+    public void setExOnly(boolean enabled) {
+        mExOnly.setChecked(enabled);
+    }
+
     public int getAdvanceSearch() {
         int advanceSearch = 0;
         if (mSname.isChecked()) advanceSearch |= SNAME;
@@ -175,6 +194,7 @@ public class AdvanceSearchTable extends LinearLayout {
         if (mSfl.isChecked()) advanceSearch |= SFL;
         if (mSfu.isChecked()) advanceSearch |= SFU;
         if (mSft.isChecked()) advanceSearch |= SFT;
+        if (isExOnly()) advanceSearch |= EX_ONLY;
         return advanceSearch;
     }
 
@@ -228,6 +248,7 @@ public class AdvanceSearchTable extends LinearLayout {
         mSfl.setChecked(NumberUtils.int2boolean(advanceSearch & SFL));
         mSfu.setChecked(NumberUtils.int2boolean(advanceSearch & SFU));
         mSft.setChecked(NumberUtils.int2boolean(advanceSearch & SFT));
+        setExOnly(advanceSearch != -1 && (advanceSearch & EX_ONLY) != 0);
     }
 
     public void setMinRating(int minRating) {

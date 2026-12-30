@@ -360,15 +360,11 @@ public class ContentLayout extends FrameLayout {
             mRecyclerView.addOnScrollListener(mOnScrollListener);
             mRefreshLayout.setOnRefreshListener(mOnRefreshListener);
 
-            //点击刷新页面
-            mTipView.setOnClickListener(v -> refresh());
+            mTipView.setOnClickListener(v -> onTipClick());
+        }
 
-//            mTipView.setOnClickListener(new OnClickListener() {
-//                @Override
-//                public void onClick(View v) {
-//                    refresh();
-//                }
-//            });
+        protected void onTipClick() {
+            refresh();
         }
 
         /**
@@ -718,7 +714,8 @@ public class ContentLayout extends FrameLayout {
             }
             mPageDivider.add(0, dataSize);
             mStartPage--;
-            mPages = Math.max(mEndPage, pages);
+            // Keep cursor pagination active after prepending a previous search page.
+            mPages = pages == -1 ? -1 : Math.max(mEndPage, pages);
             // assert mStartPage >= 0
 
             if (data.isEmpty()) {

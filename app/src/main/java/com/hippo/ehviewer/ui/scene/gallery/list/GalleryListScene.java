@@ -590,6 +590,8 @@ public final class GalleryListScene extends BaseScene
         String keyword = builder.getKeyword();
         int category = builder.getCategory();
 
+        mSearchLayout.setExOnly(builder.isExOnly() && Settings.getGallerySite() == EhUrl.SITE_EX);
+
         // Update normal search mode
         mSearchLayout.setNormalSearchMode(builder.getMode() == ListUrlBuilder.MODE_SUBSCRIPTION
                 ? R.id.search_subscription_search
@@ -852,6 +854,7 @@ public final class GalleryListScene extends BaseScene
             mUrlBuilder.set(tagName);
         }
 
+        mSearchLayout.applyExOnly(mUrlBuilder);
         mUrlBuilder.setPageIndex(0);
         onUpdateUrlBuilder();
         mHelper.refresh();
@@ -1194,6 +1197,9 @@ public final class GalleryListScene extends BaseScene
     @Override
     public void onResume() {
         super.onResume();
+        if (mSearchLayout != null) {
+            mSearchLayout.updateSite();
+        }
         if (mBookmarksDraw == null) {
             return;
         }
@@ -1223,6 +1229,7 @@ public final class GalleryListScene extends BaseScene
             mUrlBuilder.set(listToString(filterTagList), ListUrlBuilder.MODE_FILTER);
             onFilter(filterOpen, filterTagList.size());
 
+            mSearchLayout.applyExOnly(mUrlBuilder);
             mUrlBuilder.setPageIndex(0);
             onUpdateUrlBuilder();
             mHelper.refresh();
@@ -1271,6 +1278,7 @@ public final class GalleryListScene extends BaseScene
         Bundle args = new Bundle();
         args.putString(GalleryDetailScene.KEY_ACTION, GalleryDetailScene.ACTION_GALLERY_INFO);
         args.putParcelable(GalleryDetailScene.KEY_GALLERY_INFO, gi);
+        args.putBoolean(GalleryDetailScene.KEY_EX_ONLY, mUrlBuilder != null && mUrlBuilder.isExOnly());
         Announcer announcer = new Announcer(GalleryDetailScene.class).setArgs(args);
         View thumb;
         if (null != view && null != (thumb = view.findViewById(R.id.thumb))) {
@@ -1808,6 +1816,7 @@ public final class GalleryListScene extends BaseScene
             mUrlBuilder.reset();
             mUrlBuilder.setMode(newMode);
             mUrlBuilder.setKeyword(query);
+            mSearchLayout.applyExOnly(mUrlBuilder);
         }
         onUpdateUrlBuilder();
         mHelper.refresh();
@@ -1959,8 +1968,11 @@ public final class GalleryListScene extends BaseScene
     private void onGetGalleryListSuccess(GalleryListParser.Result result, int taskId) {
         if (mHelper != null && mSearchBarMover != null &&
                 mHelper.isCurrentTask(taskId)) {
+            mHelper.activeRequest = null;
             String emptyString;
-            if (result.customErrorString == null) {
+            if (mHelper.isExOnly() && result.galleryInfoList.isEmpty() && !TextUtils.isEmpty(result.nextHref)) {
+                emptyString = getString(R.string.search_ex_only_continue);
+            } else if (result.customErrorString == null) {
                 emptyString = getResources2().getString(mUrlBuilder.getMode() == ListUrlBuilder.MODE_SUBSCRIPTION && result.noWatchedTags
                         ? R.string.gallery_list_empty_hit_subscription
                         : R.string.gallery_list_empty_hit);
@@ -1977,6 +1989,7 @@ public final class GalleryListScene extends BaseScene
     private void onGetGalleryListFailure(Exception e, int taskId) {
         if (mHelper != null && mSearchBarMover != null &&
                 mHelper.isCurrentTask(taskId)) {
+            mHelper.activeRequest = null;
             mHelper.onGetException(taskId, e);
         }
     }
@@ -2086,31 +2099,75 @@ public final class GalleryListScene extends BaseScene
 
     class GalleryListHelper extends GalleryInfoContentHelper {
 
+        private EhRequest activeRequest;
+
+        private boolean isExOnly() {
+            return Settings.getGallerySite() == EhUrl.SITE_EX && mUrlBuilder.isExOnly();
+        }
+
+        private boolean canContinue() {
+            return isExOnly() && size() == 0 && !TextUtils.isEmpty(nextHref);
+        }
+
         @Override
-        protected void getPageData(int taskId, int type, int page) {
+        protected void onTipClick() {
+            if (canContinue()) {
+                doGetData(TYPE_SOMEWHERE, 0, REFRESH_TYPE_PROGRESS_VIEW);
+            } else {
+                super.onTipClick();
+            }
+        }
+
+        private void executePageRequest(int taskId, EhRequest request) {
             MainActivity activity = getActivity2();
-            if (null == activity || null == mClient || null == mUrlBuilder) {
+            if (activity == null || mClient == null) {
                 return;
             }
+            if (activeRequest != null) {
+                activeRequest.cancel();
+            }
+            activeRequest = request;
+            request.setCallback(new GetGalleryListListener(getContext(),
+                    activity.getStageId(), getTag(), taskId));
+            mClient.execute(request);
+        }
 
+        @Override
+        public void destroy() {
+            if (activeRequest != null) {
+                activeRequest.cancel();
+                activeRequest = null;
+            }
+            super.destroy();
+        }
+
+        private void requestList(int taskId, String url) {
+            executePageRequest(taskId, new EhRequest()
+                    .setMethod(EhClient.METHOD_GET_GALLERY_LIST)
+                    .setArgs(url, mUrlBuilder.getMode(), mUrlBuilder.getMinRatingCount(), isExOnly()));
+        }
+
+        @Override
+        protected void getPageData(int taskId, int type, int page) {
+            if (mUrlBuilder == null) {
+                return;
+            }
+            if (type == TYPE_REFRESH && size() == 0) {
+                nextHref = null;
+            }
+            if (type == TYPE_SOMEWHERE && canContinue()) {
+                requestList(taskId, nextHref);
+                return;
+            }
             mUrlBuilder.setPageIndex(page);
             if (ListUrlBuilder.MODE_IMAGE_SEARCH == mUrlBuilder.getMode()) {
-                EhRequest request = new EhRequest();
-                request.setMethod(EhClient.METHOD_IMAGE_SEARCH);
-                request.setCallback(new GetGalleryListListener(getContext(),
-                        activity.getStageId(), getTag(), taskId));
-                request.setArgs(new File(StringUtils.avoidNull(mUrlBuilder.getImagePath())),
-                        mUrlBuilder.isUseSimilarityScan(),
-                        mUrlBuilder.isOnlySearchCovers(), mUrlBuilder.isShowExpunged());
-                mClient.execute(request);
+                executePageRequest(taskId, new EhRequest()
+                        .setMethod(EhClient.METHOD_IMAGE_SEARCH)
+                        .setArgs(new File(StringUtils.avoidNull(mUrlBuilder.getImagePath())),
+                                mUrlBuilder.isUseSimilarityScan(), mUrlBuilder.isOnlySearchCovers(),
+                                mUrlBuilder.isShowExpunged(), isExOnly()));
             } else {
-                String url = mUrlBuilder.build();
-                EhRequest request = new EhRequest();
-                request.setMethod(EhClient.METHOD_GET_GALLERY_LIST);
-                request.setCallback(new GetGalleryListListener(getContext(),
-                        activity.getStageId(), getTag(), taskId));
-                request.setArgs(url, mUrlBuilder.getMode(), mUrlBuilder.getMinRatingCount());
-                mClient.execute(request);
+                requestList(taskId, mUrlBuilder.build());
             }
         }
 
@@ -2121,27 +2178,19 @@ public final class GalleryListScene extends BaseScene
 
         @Override
         protected void getExPageData(int pageAction, int taskId, int page) {
-            MainActivity activity = getActivity2();
-            if (null == activity || null == mClient || null == mUrlBuilder) {
+            if (mUrlBuilder == null) {
                 return;
             }
-            mUrlBuilder.setPageIndex(page);
-            String url = mUrlBuilder.build(pageAction, mHelper);
-            if (url == null || url.isEmpty()) {
-                Toast.makeText(getContext(), R.string.gallery_list_action_url_missed, Toast.LENGTH_LONG).show();
-                if (mHelper != null) {
-                    mHelper.cancelCurrentTask();
+            String url = mUrlBuilder.build(pageAction, this);
+            if (TextUtils.isEmpty(url)) {
+                if (!isExOnly()) {
+                    Toast.makeText(getContext(), R.string.gallery_list_action_url_missed, Toast.LENGTH_LONG).show();
                 }
+                cancelCurrentTask();
                 return;
             }
-            EhRequest request = new EhRequest();
-            request.setMethod(EhClient.METHOD_GET_GALLERY_LIST);
-            request.setCallback(new GetGalleryListListener(getContext(),
-                    activity.getStageId(), getTag(), taskId));
-            request.setArgs(url, mUrlBuilder.getMode(), mUrlBuilder.getMinRatingCount());
-            mClient.execute(request);
+            requestList(taskId, url);
         }
-
 
         @Override
         protected Context getContext() {

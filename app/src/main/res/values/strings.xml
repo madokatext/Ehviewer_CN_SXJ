@@ -278,6 +278,9 @@
     <string name="search_sh">Search Expunged Galleries</string>
     <string name="search_sr">Minimum Rating:</string>
     <string name="search_src">Minimum Rating Count:</string>
+    <string name="search_ex_only">Show only ExHentai-exclusive galleries</string>
+    <string name="search_ex_only_continue">No exclusive galleries in these results. Tap to keep searching.</string>
+    <string name="search_ex_only_image_notice">ExHentai-only search is on. This image will be sent to both ExHentai and E-Hentai.</string>
     <string name="search_latest_upload_date">Latest Upload Date:</string>
     <string name="search_select_date">Select Date</string>
     <string name="search_sp">Pages:</string>

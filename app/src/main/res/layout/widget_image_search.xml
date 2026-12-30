@@ -36,6 +36,14 @@
         android:text="@string/select_image"
         style="?attr/buttonBarButtonStyle"/>
 
+    <TextView
+        android:id="@+id/search_ex_only_image_notice"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="@dimen/advance_search_table_item_margin"
+        android:text="@string/search_ex_only_image_notice"
+        android:visibility="gone"/>
+
     <TableLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content">
